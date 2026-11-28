@@ -1,11 +1,8 @@
-# Football updater prod stack: tunnel + app + MySQL + face sidecar.
-# Secrets (TUNNEL_TOKEN, DB_PASSWORD, DB_ROOT_PASSWORD, app secrets) live in stack.env only.
+# Football updater prod stack: tunnel + app + face sidecar; DB is OCI MySQL HeatWave (private IP, same VCN).
+# Secrets (TUNNEL_TOKEN, DB credentials, app secrets) live in stack.env only.
 networks:
   custom_network:
     driver: bridge
-
-volumes:
-  mysql-data:
 
 services:
   cloudflared:
@@ -34,46 +31,15 @@ services:
       - "${HOST_DIR}/footballupdater/output:/output"
       # /cert only held the Aiven CA; drop it after cutover if nothing else uses it
       - "${HOST_DIR}/footballupdater/cert:/cert"
+    # stack.env must set SPRING_DATASOURCE_HOST/PORT/NAME/USERNAME/PASSWORD for HeatWave
+    # (NAME like db_football_updater?sslMode=REQUIRED)
     env_file:
       - stack.env
     environment:
-      SPRING_DATASOURCE_HOST: mysql
-      SPRING_DATASOURCE_PORT: "3306"
-      SPRING_DATASOURCE_NAME: db_football_updater
-      SPRING_DATASOURCE_USERNAME: fu_app
-      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
       FACE_SIDECAR_URL: http://face-sidecar:8001
     ports:
       - "127.0.0.1:8081:8081"              # the tunnel reaches it on custom_network; no public port needed
-    depends_on:
-      mysql:
-        condition: service_healthy
     mem_limit: 900m
-    restart: unless-stopped
-    networks:
-      - custom_network
-
-  mysql:
-    image: mysql:8.0                       # match Aiven's major version
-    container_name: footballupdater-mysql
-    command: >
-      --innodb-buffer-pool-size=256M
-      --performance-schema=OFF
-      --max-connections=30
-      --skip-name-resolve
-    environment:
-      MYSQL_DATABASE: db_football_updater
-      MYSQL_USER: fu_app
-      MYSQL_PASSWORD: ${DB_PASSWORD}
-      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
-    volumes:
-      - mysql-data:/var/lib/mysql
-    healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
-      interval: 10s
-      retries: 12
-    # no ports: only reachable on custom_network
-    mem_limit: 640m
     restart: unless-stopped
     networks:
       - custom_network
