@@ -1,4 +1,5 @@
 # Football updater prod stack: tunnel + app + MySQL + face sidecar.
+# The tunnel is disabled by default (compose profile "tunnel"); set COMPOSE_PROFILES=tunnel to start it.
 # Secrets (TUNNEL_TOKEN, DB_PASSWORD, DB_ROOT_PASSWORD, app secrets) live in stack.env only.
 networks:
   custom_network:
@@ -9,6 +10,8 @@ volumes:
 
 services:
   cloudflared:
+    # Disabled: not exposed publicly for now. Re-enable with COMPOSE_PROFILES=tunnel in the stack env.
+    profiles: ["tunnel"]
     image: cloudflare/cloudflared          # pin a version tag
     container_name: cloudflare-tunnel
     command: tunnel run
@@ -44,7 +47,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
       FACE_SIDECAR_URL: http://face-sidecar:8001
     ports:
-      - "127.0.0.1:8081:8081"              # the tunnel reaches it on custom_network; no public port needed
+      - "8081:8081"                        # LAN access to the dashboard; no tunnel while off public
     depends_on:
       mysql:
         condition: service_healthy
