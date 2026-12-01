@@ -1,5 +1,7 @@
 # Football updater prod stack: tunnel + app + MySQL + face sidecar.
-# The tunnel is disabled by default (compose profile "tunnel"); set COMPOSE_PROFILES=tunnel to start it.
+# Optional services are behind compose profiles and off by default:
+#   tunnel - cloudflared (COMPOSE_PROFILES=tunnel)
+#   face   - face-sidecar (COMPOSE_PROFILES=face); both: COMPOSE_PROFILES=tunnel,face
 # Secrets (TUNNEL_TOKEN, DB_PASSWORD, DB_ROOT_PASSWORD, app secrets) live in stack.env only.
 networks:
   custom_network:
@@ -82,7 +84,10 @@ services:
       - custom_network
 
   face-sidecar:
+    # Off by default; image must be built and pushed first. Enable with COMPOSE_PROFILES=face (plus PHOTO_MATCHER=FACE_SIDECAR).
+    profiles: ["face"]
     image: kobo67/true-shuffle:face-sidecar   # built from face-sidecar/ in PR #38 and pushed
+    build: ./face-sidecar
     container_name: face-sidecar
     environment:
       FACE_MIN_DET_SCORE: "0.5"
