@@ -34,12 +34,40 @@ public class AmazonS3Service {
     @Autowired
     private AmazonS3 s3Client;
 
+    /**
+     * Path the dashboard serves generated images from when S3 is disabled (see WebConfig).
+     */
+    public static final String LOCAL_IMAGES_PATH = "/generated-images/";
+
+    /**
+     * With S3 disabled, keep the generated files in the output folder and point the post at the dashboard's
+     * local image path, so drafts still show their images for review. These URLs aren't public, so posts
+     * can't be published to Instagram from them.
+     */
+    private void useLocalImageUrls(Post post, Boolean addToFront) {
+        List<String> urls = post.getImagesUrls() != null ? new ArrayList<>(post.getImagesUrls()) : new ArrayList<>();
+        for (String imageFileName : post.getImagesFileNames()) {
+            String imageUrl = LOCAL_IMAGES_PATH + imageFileName;
+            urls.remove(imageUrl);
+            if (addToFront) {
+                urls.add(0, imageUrl);
+            } else {
+                urls.add(imageUrl);
+            }
+        }
+        post.setImagesUrls(urls);
+        if (!post.getImagesFileNames().isEmpty()) {
+            LogHelper.logWithSubject(log.atInfo().setMessage("S3 disabled, serving " + post.getImagesFileNames().size() + " image(s) locally"), post);
+        }
+    }
+
     public void uploadToS3(Post post) throws Exception {
         uploadToS3(post, false);
     }
 
     public void uploadToS3(Post post, Boolean addToFront) throws Exception {
         if (!amazonS3Properties.isEnabled()) {
+            useLocalImageUrls(post, addToFront);
             return;
         }
         if (!post.getImagesFileNames().isEmpty()) {
