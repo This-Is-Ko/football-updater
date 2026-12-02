@@ -11,9 +11,10 @@ import com.ko.footballupdater.models.Team;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.jsoup.HttpStatusException;
-import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.springframework.beans.factory.annotation.Qualifier;
+import com.ko.footballupdater.utils.PageFetcher;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;
@@ -26,6 +27,9 @@ import java.util.regex.Pattern;
 @Component
 @Qualifier("sofascore")
 public class SofascoreDataSource implements DataSourceParser {
+
+    @Autowired
+    private PageFetcher pageFetcher;
 
     private final DataSourceSiteName dataSourceSiteName = DataSourceSiteName.SOFASCORE;
 
@@ -125,7 +129,7 @@ public class SofascoreDataSource implements DataSourceParser {
             int matchId = matchEntry.get("id").intValue();
             String matchStatisticsUrl = BASEURL + API_MATCH_BASE_URL + "/" + matchId + "/player/" + sofascorePlayerId + "/statistics";
 
-            Document doc = Jsoup.connect(matchStatisticsUrl).ignoreContentType(true).get();
+            Document doc = pageFetcher.fetch(matchStatisticsUrl);
             JsonNode matchStatistics = new ObjectMapper().readTree(doc.body().text());
             if (!matchStatistics.hasNonNull("statistics")) {
                 log.atInfo().setMessage("Unable to find match statistics").addKeyValue("player", player.getName()).log();
@@ -151,7 +155,7 @@ public class SofascoreDataSource implements DataSourceParser {
             // e.g. https://www.sofascore.com/api/v1/event/10834045/incidents
             try {
                 String eventIncidentsUrl = BASEURL + API_MATCH_BASE_URL + "/" + matchId + "/incidents";
-                Document eventIncidentsDoc = Jsoup.connect(eventIncidentsUrl).ignoreContentType(true).get();
+                Document eventIncidentsDoc = pageFetcher.fetch(eventIncidentsUrl);
                 JsonNode eventIncidents = new ObjectMapper().readTree(eventIncidentsDoc.body().text());
                 if (!eventIncidents.hasNonNull("incidents")) {
                     log.atInfo().setMessage("Unable to find match incidents").addKeyValue("player", player.getName()).log();

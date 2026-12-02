@@ -1,7 +1,9 @@
 # Football updater prod stack: tunnel + app + MySQL + face sidecar.
 # Optional services are behind compose profiles and off by default:
 #   tunnel - cloudflared (COMPOSE_PROFILES=tunnel)
-#   face   - face-sidecar (COMPOSE_PROFILES=face); both: COMPOSE_PROFILES=tunnel,face
+#   face   - face-sidecar (COMPOSE_PROFILES=face)
+#   fetcher - web-fetcher (COMPOSE_PROFILES=fetcher, plus FETCH_PROXY_URL=http://web-fetcher:8002 in stack.env)
+#   Combine with commas, e.g. COMPOSE_PROFILES=fetcher,face
 # Secrets (TUNNEL_TOKEN, DB_PASSWORD, DB_ROOT_PASSWORD, app secrets) live in stack.env only.
 networks:
   custom_network:
@@ -48,6 +50,8 @@ services:
       SPRING_DATASOURCE_USERNAME: fu_app
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
       FACE_SIDECAR_URL: http://face-sidecar:8001
+      # FETCH_PROXY_URL comes from stack.env (not set here: an empty value would override it).
+      # Unset = fetch Sofascore directly; http://web-fetcher:8002 with the fetcher profile on.
     ports:
       - "8081:8081"                        # LAN access to the dashboard; no tunnel while off public
     depends_on:
@@ -95,6 +99,24 @@ services:
     tmpfs:
       - /tmp
     mem_limit: 1g
+    restart: unless-stopped
+    networks:
+      - custom_network
+
+  web-fetcher:
+    # Fetches Sofascore with a browser TLS fingerprint (curl_cffi); Sofascore returns 403 to Java/curl.
+    # Off by default. Enable with COMPOSE_PROFILES=fetcher and FETCH_PROXY_URL=http://web-fetcher:8002.
+    profiles: ["fetcher"]
+    image: kobo67/true-shuffle:web-fetcher
+    build: ./web-fetcher
+    container_name: web-fetcher
+    environment:
+      FETCH_IMPERSONATE: chrome
+      ALLOWED_HOSTS: api.sofascore.com,www.sofascore.com,www.fotmob.com,fbref.com
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 256m
     restart: unless-stopped
     networks:
       - custom_network

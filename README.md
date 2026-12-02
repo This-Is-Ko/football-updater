@@ -182,6 +182,18 @@ confidence 0 and is flagged. Face embeddings are biometric data: keep them to th
 (`DELETE .../faces`, or deleting the player) when a player leaves. The buffalo_l pretrained models are licensed by
 InsightFace for non-commercial research use only.
 
+Fetch proxy for blocked data sources (optional)
+
+    FETCH_PROXY_URL - Optional, default empty (fetch directly). e.g. http://web-fetcher:8002
+    FETCH_PROXY_HOSTS - Optional, default api.sofascore.com,www.sofascore.com. Only these hosts use the proxy
+    FETCH_PROXY_CONNECT_TIMEOUT_MILLIS - Optional, default 3000
+    FETCH_PROXY_READ_TIMEOUT_MILLIS - Optional, default 30000
+
+Sofascore returns 403 to requests from Java or curl, whatever headers are sent, because it checks the TLS fingerprint.
+`web-fetcher/` is a small stateless Python service that makes the request with curl_cffi, using a real browser's TLS
+fingerprint, and passes the body and status back. It only fetches hosts in its ALLOWED_HOSTS. Enable it with
+`COMPOSE_PROFILES=fetcher` and `FETCH_PROXY_URL=http://web-fetcher:8002` in stack.env. No port is published.
+
 Approve from your phone (optional)
 
     REVIEW_LINK_BASE_URL - Public address of the app, e.g. https://updater.example.com

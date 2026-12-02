@@ -12,11 +12,12 @@ import com.ko.footballupdater.models.Team;
 import com.ko.footballupdater.utils.StatHelper;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
-import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
 import org.springframework.beans.factory.annotation.Qualifier;
+import com.ko.footballupdater.utils.PageFetcher;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.text.DateFormat;
@@ -32,6 +33,9 @@ import java.util.regex.Pattern;
 @Component
 @Qualifier("fotmob")
 public class FotmobDataSource implements DataSourceParser {
+
+    @Autowired
+    private PageFetcher pageFetcher;
 
     @Getter
     private final DataSourceSiteName dataSourceSiteName = DataSourceSiteName.FOTMOB;
@@ -110,7 +114,7 @@ public class FotmobDataSource implements DataSourceParser {
             String latestMatchId = matcher.group(1);
             String matchReportUrl = BASEURL + API_MATCH_BASE_URL + latestMatchId;
 
-            Document matchReportDocument = Jsoup.connect(matchReportUrl).ignoreContentType(true).get();
+            Document matchReportDocument = pageFetcher.fetch(matchReportUrl);
             Element jsonElement =  matchReportDocument.selectFirst("body");
             if (jsonElement == null) {
                 return null;
@@ -348,7 +352,7 @@ public class FotmobDataSource implements DataSourceParser {
     public void parseSquadDataForTeam(Team team, DataSource dataSource, List<Player> players) {
         // https://www.fotmob.com/api/teams?id=5981&ccode3=AUS
         try {
-            Document matchReportDocument = Jsoup.connect(dataSource.getUrl()).ignoreContentType(true).get();
+            Document matchReportDocument = pageFetcher.fetch(dataSource.getUrl());
             Element jsonElement =  matchReportDocument.selectFirst("body");
             if (jsonElement == null) {
                 return;
