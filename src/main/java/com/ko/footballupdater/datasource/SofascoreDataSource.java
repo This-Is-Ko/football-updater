@@ -31,6 +31,37 @@ public class SofascoreDataSource implements DataSourceParser {
 
     private static final String BASEURL = "https://www.sofascore.com";
     private static final String API_MATCH_BASE_URL = "/api/v1/event";
+    private static final String API_PLAYER_BASE_URL = "/api/v1/player";
+    // API url (/api/v1/player/796007/events/...) or web page url (/football/player/daniela-galic/2217964)
+    private static final Pattern API_PLAYER_ID = Pattern.compile("/player/(\\d+)(?:/|$)");
+    private static final Pattern PAGE_PLAYER_ID = Pattern.compile("/player/[^/]+/(\\d+)(?:[/?#]|$)");
+
+    /**
+     * Always fetch from the current API host, whatever host the stored url has. Only the player id is taken from it.
+     */
+    @Override
+    public String resolvePlayerDataUrl(String storedUrl) {
+        String playerId = extractPlayerId(storedUrl);
+        if (playerId == null) {
+            return storedUrl;
+        }
+        return BASEURL + API_PLAYER_BASE_URL + "/" + playerId + "/events/last/0";
+    }
+
+    static String extractPlayerId(String url) {
+        if (url == null) {
+            return null;
+        }
+        Matcher matcher = API_PLAYER_ID.matcher(url);
+        if (matcher.find()) {
+            return matcher.group(1);
+        }
+        matcher = PAGE_PLAYER_ID.matcher(url);
+        if (matcher.find()) {
+            return matcher.group(1);
+        }
+        return null;
+    }
 
     @Override
     public PlayerMatchPerformanceStats parsePlayerMatchData(Player player, Document document) {
@@ -47,12 +78,8 @@ public class SofascoreDataSource implements DataSourceParser {
             log.atWarn().setMessage("Unable to extract player id from null url").addKeyValue("player", player.getName()).log();
             return null;
         }
-        String sofascorePlayerId;
-        Pattern pattern = Pattern.compile("/player/(\\d+)/");
-        Matcher matcher = pattern.matcher(url);
-        if (matcher.find()) {
-            sofascorePlayerId = matcher.group(1);
-        } else {
+        String sofascorePlayerId = extractPlayerId(url);
+        if (sofascorePlayerId == null) {
             log.atInfo().setMessage("Unable to extract player id from url").addKeyValue("player", player.getName()).log();
             return null;
         }
