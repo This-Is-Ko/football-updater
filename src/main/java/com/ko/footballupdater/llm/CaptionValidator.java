@@ -1,5 +1,7 @@
 package com.ko.footballupdater.llm;
 
+import com.ko.footballupdater.utils.Pronouns;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -31,6 +33,14 @@ public final class CaptionValidator {
      */
     public static List<String> validate(String body, Map<String, String> placeholders, Set<String> allowedNumbers,
                                         Collection<String> knownNames, String hashtagSuffix) {
+        return validate(body, placeholders, allowedNumbers, knownNames, hashtagSuffix, null);
+    }
+
+    /**
+     * @param pronouns the player's pronouns, e.g. "she/her"; pronouns from a contradicting set are rejected. Null skips the check.
+     */
+    public static List<String> validate(String body, Map<String, String> placeholders, Set<String> allowedNumbers,
+                                        Collection<String> knownNames, String hashtagSuffix, String pronouns) {
         List<String> errors = new ArrayList<>();
         if (body == null || body.isBlank()) {
             errors.add("Caption is empty");
@@ -53,6 +63,13 @@ public final class CaptionValidator {
         while (placeholderMatcher.find()) {
             if (!placeholders.containsKey(placeholderMatcher.group(1))) {
                 errors.add("Unknown placeholder {" + placeholderMatcher.group(1) + "}");
+            }
+        }
+
+        if (pronouns != null) {
+            List<String> wrongPronouns = Pronouns.findContradicting(body, pronouns);
+            if (!wrongPronouns.isEmpty()) {
+                errors.add("Pronouns that don't match the player's (" + pronouns + "): " + String.join(", ", wrongPronouns));
             }
         }
 

@@ -1,6 +1,8 @@
 package com.ko.footballupdater.llm;
 
+import com.ko.footballupdater.configuration.InstagramPostProperies;
 import com.ko.footballupdater.configuration.LlmProperties;
+import com.ko.footballupdater.utils.Pronouns;
 import com.ko.footballupdater.llm.models.EditorPostType;
 import com.ko.footballupdater.llm.models.EditorResponse;
 import com.ko.footballupdater.llm.models.EditorResult;
@@ -46,6 +48,7 @@ public class EditorAgent {
             - Only use postIds from the candidates.
             - Never state a number that isn't in the candidate's stats or match data. Don't calculate new numbers.
             - Don't mention players or teams that aren't in the candidates.
+            - In the reason, refer to each player only with the pronouns in their candidate's "pronouns" field.
             """;
 
     @Autowired
@@ -56,6 +59,9 @@ public class EditorAgent {
 
     @Autowired
     private PerformanceAnalysisService performanceAnalysisService;
+
+    @Autowired
+    private InstagramPostProperies instagramPostProperies;
 
     /**
      * @param newPosts     posts just created by the player update; decisions are returned for these
@@ -87,9 +93,10 @@ public class EditorAgent {
 
         EditorResult validated;
         try {
-            String userPrompt = "Candidate posts:\n" + PostPromptFormatter.describePostsJson(newCandidates, contextCandidates);
-            EditorResponse response = llmClient.generateStructured(SYSTEM_PROMPT, userPrompt, EditorResponse.class);
-            validated = EditorDecisionValidator.validate(response, candidatesById, decidableIds);
+            String defaultPronouns = defaultPronouns();
+            String userPrompt = "Candidate posts:\n" + PostPromptFormatter.describePostsJson(newCandidates, contextCandidates, defaultPronouns);
+            EditorResponse response = llmClient.generateStructured(systemPrompt(defaultPronouns), userPrompt, EditorResponse.class);
+            validated = EditorDecisionValidator.validate(response, candidatesById, decidableIds, defaultPronouns);
         } catch (Exception ex) {
             log.atWarn().setMessage("Editor agent failed, using rule-based fallback").setCause(ex).log();
             return fallback(newPosts);
@@ -106,6 +113,16 @@ public class EditorAgent {
         log.atInfo().setMessage(String.format("Editor agent decided %d posts (%d from LLM), %d summary groups",
                 decisions.size(), validated.decisions().size(), validated.summaryGroups().size())).log();
         return new EditorResult(decisions, validated.summaryGroups());
+    }
+
+    String defaultPronouns() {
+        return instagramPostProperies != null && instagramPostProperies.getDefaultPronouns() != null
+                ? instagramPostProperies.getDefaultPronouns() : Pronouns.FALLBACK;
+    }
+
+    static String systemPrompt(String defaultPronouns) {
+        String context = Pronouns.competitionContext(defaultPronouns);
+        return context.isEmpty() ? SYSTEM_PROMPT : SYSTEM_PROMPT + context + "\n";
     }
 
     private boolean hasStats(Post post) {

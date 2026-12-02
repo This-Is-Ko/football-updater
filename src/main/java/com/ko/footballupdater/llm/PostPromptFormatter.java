@@ -95,9 +95,30 @@ public final class PostPromptFormatter {
     }
 
     public static String describePostsJson(List<Post> newPosts, List<Post> contextPosts) {
+        return describePostsJson(newPosts, contextPosts, null);
+    }
+
+    /**
+     * @param defaultPronouns when not null, each candidate gets a "pronouns" field (the player's own, else this default)
+     */
+    public static String describePostsJson(List<Post> newPosts, List<Post> contextPosts, String defaultPronouns) {
         List<Map<String, Object>> candidates = new java.util.ArrayList<>();
-        newPosts.forEach(post -> candidates.add(describePost(post, true)));
-        contextPosts.forEach(post -> candidates.add(describePost(post, false)));
+        newPosts.forEach(post -> candidates.add(withPronouns(describePost(post, true), post, defaultPronouns)));
+        contextPosts.forEach(post -> candidates.add(withPronouns(describePost(post, false), post, defaultPronouns)));
         return toJson(candidates);
+    }
+
+    private static Map<String, Object> withPronouns(Map<String, Object> description, Post post, String defaultPronouns) {
+        if (defaultPronouns == null) {
+            return description;
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        description.forEach((key, value) -> {
+            result.put(key, value);
+            if ("player".equals(key)) {
+                result.put("pronouns", com.ko.footballupdater.utils.Pronouns.forPlayer(post.getPlayer(), defaultPronouns));
+            }
+        });
+        return result;
     }
 }
