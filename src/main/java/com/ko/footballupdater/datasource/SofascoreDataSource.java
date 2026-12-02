@@ -29,7 +29,7 @@ public class SofascoreDataSource implements DataSourceParser {
 
     private final DataSourceSiteName dataSourceSiteName = DataSourceSiteName.SOFASCORE;
 
-    private static final String BASEURL = "https://api.sofascore.com";
+    private static final String BASEURL = "https://www.sofascore.com";
     private static final String API_MATCH_BASE_URL = "/api/v1/event";
 
     @Override
@@ -40,7 +40,7 @@ public class SofascoreDataSource implements DataSourceParser {
     @Override
     public PlayerMatchPerformanceStats parsePlayerMatchData(Player player, Document document, String url, boolean skipLatestMatchCheck) {
         // Incoming document should be from players event api
-        // e.g. https://api.sofascore.com/api/v1/player/796007/events/last/0
+        // e.g. https://www.sofascore.com/api/v1/player/796007/events/last/0
 
         // Extract player id from url
         if (url == null || url.isEmpty()) {
@@ -94,7 +94,7 @@ public class SofascoreDataSource implements DataSourceParser {
             }
 
             // Construct player match statistics url
-            // e.g. https://api.sofascore.com/api/v1/event/11859193/player/796007/statistics
+            // e.g. https://www.sofascore.com/api/v1/event/11859193/player/796007/statistics
             int matchId = matchEntry.get("id").intValue();
             String matchStatisticsUrl = BASEURL + API_MATCH_BASE_URL + "/" + matchId + "/player/" + sofascorePlayerId + "/statistics";
 
@@ -121,7 +121,7 @@ public class SofascoreDataSource implements DataSourceParser {
             }
 
             // Retrieve yellow and red card stats - best attempt only
-            // e.g. https://api.sofascore.com/api/v1/event/10834045/incidents
+            // e.g. https://www.sofascore.com/api/v1/event/10834045/incidents
             try {
                 String eventIncidentsUrl = BASEURL + API_MATCH_BASE_URL + "/" + matchId + "/incidents";
                 Document eventIncidentsDoc = Jsoup.connect(eventIncidentsUrl).ignoreContentType(true).get();
