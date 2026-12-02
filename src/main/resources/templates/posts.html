@@ -12,9 +12,13 @@
                     <p th:text="${message}"></p>
                 </div>
             <br>
+            <p id="sync-status"></p>
             <div class="d-flex flex-row justify-content-between">
                 <a th:if="${param.postedStatus == null}" class="btn btn-secondary btn-sm action-button" th:href="@{/posts?postedStatus=false}">Filter not posted only</a>
                 <a th:if="${param.postedStatus != null}" class="btn btn-secondary btn-sm action-button" th:href="@{/posts}">No filter</a>
+                <button id="sync-button" type="button" class="btn btn-primary btn-sm action-button"
+                        th:data-sync-url="@{/posts/sync}" th:data-status-url="@{/posts/sync/status}"
+                        th:data-csrf-header="${_csrf.headerName}" th:data-csrf-token="${_csrf.token}">Sync player data</button>
                 <a th:if="${facebookStatus != null AND facebookStatus.currentlyLoggedIn == false AND facebookStatus.loginUri != null}" class="btn btn-primary btn-sm action-button" th:href="${facebookStatus.loginUri}">Login to Facebook</a>
                 <a th:if="${facebookStatus != null AND facebookStatus.currentlyLoggedIn == false AND facebookStatus.loginUri == null}" class="btn btn-primary btn-sm action-button disabled" th:href="${facebookStatus.loginUri}">Login to Facebook unavailable</a>
                 <a th:if="${facebookStatus != null AND facebookStatus.currentlyLoggedIn == true}" class="btn btn-success btn-sm action-button disabled" th:href="${facebookStatus.loginUri}">Facebook Logged In</a>
@@ -86,7 +90,6 @@
                     </div>
                     <div class="d-flex flex-row justify-content-between">
                         <button class="btn btn-primary action-button" type="submit">Save Changes</button>
-                        <a class="btn btn-primary btn-md action-button" th:href="@{/posts/check-for-new}">Check for new matches</a>
                     </div>
                 </form>
                 <div th:if="${ #lists.isEmpty(form.posts)}">
@@ -96,6 +99,67 @@
         </div>
 
 
+        <script>
+            (function () {
+                const button = document.getElementById('sync-button');
+                const statusEl = document.getElementById('sync-status');
+                let pollTimer = null;
+
+                function show(text, cssClass) {
+                    statusEl.textContent = text;
+                    statusEl.className = cssClass || '';
+                }
+
+                function render(status) {
+                    if (status.state === 'RUNNING') {
+                        button.disabled = true;
+                        button.textContent = 'Syncing...';
+                        const since = status.startedAt ? new Date(status.startedAt).toLocaleTimeString() : '';
+                        show('Sync running' + (since ? ' since ' + since : '') + '. This can take a few minutes.');
+                        return true;
+                    }
+                    button.disabled = false;
+                    button.textContent = 'Sync player data';
+                    const at = status.finishedAt ? ' at ' + new Date(status.finishedAt).toLocaleTimeString() : '';
+                    if (status.state === 'DONE') {
+                        show('Sync finished' + at + ': ' + status.playersUpdated + ' player(s) updated. Reload to see new posts.', 'success-message');
+                    } else if (status.state === 'FAILED') {
+                        show('Sync failed' + at + ': ' + status.error, 'error-message');
+                    }
+                    return false;
+                }
+
+                function poll() {
+                    fetch(button.dataset.statusUrl, {headers: {'Accept': 'application/json'}})
+                        .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+                        .then(status => { if (!render(status)) { clearInterval(pollTimer); pollTimer = null; } })
+                        .catch(err => { clearInterval(pollTimer); pollTimer = null; button.disabled = false; show('Could not get sync status: ' + err.message, 'error-message'); });
+                }
+
+                function startPolling() {
+                    if (!pollTimer) pollTimer = setInterval(poll, 3000);
+                }
+
+                button.addEventListener('click', function () {
+                    button.disabled = true;
+                    const headers = {'Accept': 'application/json'};
+                    headers[button.dataset.csrfHeader] = button.dataset.csrfToken;
+                    fetch(button.dataset.syncUrl, {method: 'POST', headers: headers})
+                        .then(r => {
+                            if (r.status !== 202 && r.status !== 409) throw new Error('HTTP ' + r.status);
+                            return r.json();
+                        })
+                        .then(status => { if (render(status)) startPolling(); })
+                        .catch(err => { button.disabled = false; show('Could not start sync: ' + err.message, 'error-message'); });
+                });
+
+                // Pick up a sync that is already running, e.g. after a page reload
+                fetch(button.dataset.statusUrl, {headers: {'Accept': 'application/json'}})
+                    .then(r => r.ok ? r.json() : null)
+                    .then(status => { if (status && status.state === 'RUNNING') { render(status); startPolling(); } })
+                    .catch(() => {});
+            })();
+        </script>
 <!--        <link rel="stylesheet" type="text/css" href="//netdna.bootstrapcdn.com/bootstrap/3.1.1/css/bootstrap.min.css">-->
     </body>
 

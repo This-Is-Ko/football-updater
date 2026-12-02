@@ -19,6 +19,7 @@ import com.ko.footballupdater.services.PerformanceAnalysisService;
 import com.ko.footballupdater.services.PlayerViewService;
 import com.ko.footballupdater.services.TeamViewService;
 import com.ko.footballupdater.services.PlayerService;
+import com.ko.footballupdater.services.PlayerSyncService;
 import com.ko.footballupdater.services.PostService;
 import com.ko.footballupdater.services.TiktokApiService;
 import com.ko.footballupdater.utils.PostHelper;
@@ -37,6 +38,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -52,6 +54,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrlPattern;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -86,6 +89,8 @@ public class SecurityConfigTest {
     private PerformanceAnalysisService performanceAnalysisService;
     @MockBean
     private FaceEnrolmentService faceEnrolmentService;
+    @MockBean
+    private PlayerSyncService playerSyncService;
 
     private static MockHttpServletRequestBuilder browser(MockHttpServletRequestBuilder builder) {
         return builder.accept(MediaType.TEXT_HTML);
@@ -109,8 +114,9 @@ public class SecurityConfigTest {
         mockMvc.perform(browser(get("/posts/prepare/summary"))).andExpect(redirectedUrlPattern("**/login"));
         mockMvc.perform(browser(get("/posts/prepare-standout-image")).param("postId", "1")).andExpect(redirectedUrlPattern("**/login"));
         mockMvc.perform(browser(get("/posts/prepare-upload")).param("postId", "1")).andExpect(redirectedUrlPattern("**/login"));
-        mockMvc.perform(browser(get("/posts/check-for-new"))).andExpect(redirectedUrlPattern("**/login"));
-        verify(playerService, never()).updateDataForAllPlayers();
+        mockMvc.perform(browser(get("/posts/sync/status"))).andExpect(redirectedUrlPattern("**/login"));
+        mockMvc.perform(browser(post("/posts/sync")).with(csrf())).andExpect(redirectedUrlPattern("**/login"));
+        verify(playerSyncService, never()).start();
     }
 
     @Test
@@ -178,6 +184,47 @@ public class SecurityConfigTest {
     public void posts_loggedIn_ok() throws Exception {
         mockMvc.perform(browser(get("/posts"))).andExpect(status().isOk());
         mockMvc.perform(browser(get("/posts/review"))).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser
+    public void playerSync_loggedInWithCsrf_startsSync() throws Exception {
+        when(playerSyncService.start()).thenReturn(true);
+        when(playerSyncService.getStatus()).thenReturn(new PlayerSyncService.SyncStatus(
+                PlayerSyncService.State.RUNNING, Instant.now(), null, null, null));
+        mockMvc.perform(post("/posts/sync").with(csrf()).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.state").value("RUNNING"));
+        verify(playerSyncService).start();
+    }
+
+    @Test
+    @WithMockUser
+    public void playerSync_alreadyRunning_conflict() throws Exception {
+        when(playerSyncService.start()).thenReturn(false);
+        when(playerSyncService.getStatus()).thenReturn(new PlayerSyncService.SyncStatus(
+                PlayerSyncService.State.RUNNING, Instant.now(), null, null, null));
+        mockMvc.perform(post("/posts/sync").with(csrf()).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    @WithMockUser
+    public void playerSync_loggedInWithoutCsrf_forbidden() throws Exception {
+        mockMvc.perform(post("/posts/sync").accept(MediaType.APPLICATION_JSON)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/posts/sync")).andExpect(status().isMethodNotAllowed());
+        verify(playerSyncService, never()).start();
+    }
+
+    @Test
+    @WithMockUser
+    public void playerSyncStatus_loggedIn_returnsStatus() throws Exception {
+        when(playerSyncService.getStatus()).thenReturn(new PlayerSyncService.SyncStatus(
+                PlayerSyncService.State.DONE, Instant.now(), Instant.now(), 3, null));
+        mockMvc.perform(get("/posts/sync/status").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("DONE"))
+                .andExpect(jsonPath("$.playersUpdated").value(3));
     }
 
     @Test
