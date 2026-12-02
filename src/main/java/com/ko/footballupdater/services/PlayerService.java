@@ -18,7 +18,6 @@ import com.ko.footballupdater.request.RequestDataSource;
 import com.ko.footballupdater.request.UpdatePlayerRequest;
 import com.ko.footballupdater.responses.UpdatePlayersResponse;
 import com.ko.footballupdater.utils.PostHelper;
-import com.ko.footballupdater.utils.Pronouns;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -112,16 +111,6 @@ public class PlayerService {
                 throw new IllegalArgumentException("Shirt number must be 0 to 99");
             }
             player.setShirtNumber(updatePlayerRequest.getShirtNumber());
-        }
-        if (updatePlayerRequest.getPronouns() != null) {
-            String pronouns = updatePlayerRequest.getPronouns().trim().toLowerCase();
-            if (pronouns.isEmpty()) {
-                player.setPronouns(null);
-            } else if (!Pronouns.isValid(pronouns)) {
-                throw new IllegalArgumentException("Pronouns must look like she/her, he/him or they/them");
-            } else {
-                player.setPronouns(pronouns);
-            }
         }
         Player updatedPlayer = playerRepository.save(player);
         log.info("Updated player" + updatedPlayer.getName());

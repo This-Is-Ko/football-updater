@@ -8,7 +8,6 @@ import com.ko.footballupdater.llm.models.EditorSummaryGroup;
 import com.ko.footballupdater.llm.models.ValidatedEditorDecision;
 import com.ko.footballupdater.llm.models.ValidatedSummaryGroup;
 import com.ko.footballupdater.models.Post;
-import com.ko.footballupdater.utils.Pronouns;
 import com.ko.footballupdater.utils.StatFieldHelper;
 import lombok.extern.slf4j.Slf4j;
 
@@ -30,8 +29,6 @@ public final class EditorDecisionValidator {
 
     static final String REMOVED_REASON = "[Reason removed: it contained numbers not found in the stats]";
 
-    static final String WRONG_PRONOUNS_REASON = "[Reason removed: it used the wrong pronouns for the player]";
-
     private EditorDecisionValidator() {
     }
 
@@ -41,14 +38,6 @@ public final class EditorDecisionValidator {
      * @param decidablePostIds posts the decisions may apply to (the new posts); others are context only
      */
     public static EditorResult validate(EditorResponse response, Map<Integer, Post> candidates, Set<Integer> decidablePostIds) {
-        return validate(response, candidates, decidablePostIds, null);
-    }
-
-    /**
-     * @param defaultPronouns pronouns for players without their own; when not null, reasons using contradicting pronouns are replaced
-     */
-    public static EditorResult validate(EditorResponse response, Map<Integer, Post> candidates, Set<Integer> decidablePostIds,
-                                        String defaultPronouns) {
         Map<Integer, ValidatedEditorDecision> decisions = new HashMap<>();
         List<ValidatedSummaryGroup> groups = new ArrayList<>();
         if (response == null) {
@@ -58,7 +47,7 @@ public final class EditorDecisionValidator {
         Set<Integer> excludedPostIds = new LinkedHashSet<>();
         if (response.posts() != null) {
             for (EditorPostDecision decision : response.posts()) {
-                ValidatedEditorDecision validated = validateDecision(decision, candidates, decidablePostIds, decisions, defaultPronouns);
+                ValidatedEditorDecision validated = validateDecision(decision, candidates, decidablePostIds, decisions);
                 if (validated != null) {
                     decisions.put(validated.postId(), validated);
                     if (!validated.include()) {
@@ -82,8 +71,7 @@ public final class EditorDecisionValidator {
     private static ValidatedEditorDecision validateDecision(EditorPostDecision decision,
                                                             Map<Integer, Post> candidates,
                                                             Set<Integer> decidablePostIds,
-                                                            Map<Integer, ValidatedEditorDecision> existing,
-                                                            String defaultPronouns) {
+                                                            Map<Integer, ValidatedEditorDecision> existing) {
         if (decision == null || decision.postId() == null) {
             log.atWarn().setMessage("Editor decision dropped: missing postId").log();
             return null;
@@ -136,14 +124,6 @@ public final class EditorDecisionValidator {
         if (!ungrounded.isEmpty()) {
             log.atWarn().setMessage("Editor reason replaced for postId " + postId + ", ungrounded numbers: " + ungrounded).log();
             reason = REMOVED_REASON;
-        }
-        if (defaultPronouns != null) {
-            String pronouns = Pronouns.forPlayer(post.getPlayer(), defaultPronouns);
-            List<String> wrong = Pronouns.findContradicting(reason, pronouns);
-            if (!wrong.isEmpty()) {
-                log.atWarn().setMessage("Editor reason replaced for postId " + postId + ", pronouns " + wrong + " don't match " + pronouns).log();
-                reason = WRONG_PRONOUNS_REASON;
-            }
         }
 
         return new ValidatedEditorDecision(postId, decision.include(), decision.postType(), new ArrayList<>(featured), reason, true);

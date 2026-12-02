@@ -1,8 +1,6 @@
 package com.ko.footballupdater.llm;
 
-import com.ko.footballupdater.configuration.InstagramPostProperies;
 import com.ko.footballupdater.configuration.LlmProperties;
-import com.ko.footballupdater.utils.Pronouns;
 import com.ko.footballupdater.llm.models.CaptionResponse;
 import com.ko.footballupdater.models.AlternativeTeamName;
 import com.ko.footballupdater.models.CaptionSource;
@@ -46,7 +44,7 @@ public class CaptionAgent {
             The stat images are attached to the post, so the caption is a short hook, not a list of stats.
 
             Rules:
-            - The player is {player}, pronouns %s. %sRefer to the player only with these pronouns.
+            - This account covers women's football. Refer to players only with she/her.
             - Refer to people and teams only with these placeholders: %s. Never write a player, team or club name yourself.
             - Only use numbers that appear in the post's stats or match data. Don't calculate, round differently or estimate.
             - Don't write hashtags, @mentions or links. Hashtags are added automatically after your caption.
@@ -64,9 +62,6 @@ public class CaptionAgent {
 
     @Autowired
     private ResourceLoader resourceLoader;
-
-    @Autowired
-    private InstagramPostProperies instagramPostProperies;
 
     @Autowired
     private PlayerRepository playerRepository;
@@ -88,11 +83,7 @@ public class CaptionAgent {
 
         Map<String, String> placeholders = placeholders(post);
         Set<String> allowedNumbers = StatFieldHelper.allowedNumbers(post);
-        String defaultPronouns = instagramPostProperies != null ? instagramPostProperies.getDefaultPronouns() : null;
-        String pronouns = Pronouns.forPlayer(post.getPlayer(), defaultPronouns);
-        String context = Pronouns.competitionContext(defaultPronouns);
         String systemPrompt = String.format(SYSTEM_PROMPT_TEMPLATE,
-                pronouns, context.isEmpty() ? "" : context + " ",
                 placeholders.keySet().stream().map(key -> "{" + key + "}").collect(Collectors.joining(", ")),
                 String.join("\n---\n", loadExamples()));
 
@@ -100,7 +91,6 @@ public class CaptionAgent {
         postData.remove("postId");
         postData.remove("isNew");
         postData.put("featuredStats", featuredStats);
-        postData.put("pronouns", pronouns);
         String basePrompt = "Write the caption for this post:\n" + PostPromptFormatter.toJson(postData);
 
         String userPrompt = basePrompt;
@@ -114,7 +104,7 @@ public class CaptionAgent {
                 return templateResult;
             }
 
-            List<String> errors = CaptionValidator.validate(body, placeholders, allowedNumbers, knownNames, hashtagSuffix, pronouns);
+            List<String> errors = CaptionValidator.validate(body, placeholders, allowedNumbers, knownNames, hashtagSuffix);
             if (errors.isEmpty()) {
                 String caption = CaptionValidator.render(body, placeholders) + hashtagSuffix;
                 log.atInfo().setMessage("Generated LLM caption on attempt " + attempt).addKeyValue("player", post.getPlayer().getName()).log();

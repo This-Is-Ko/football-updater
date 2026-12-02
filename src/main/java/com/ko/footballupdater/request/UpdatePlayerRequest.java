@@ -16,9 +16,4 @@ public class UpdatePlayerRequest {
     private ArrayList<String> additionalHashtags;
     private Integer shirtNumber;
 
-    /**
-     * e.g. "she/her", "he/him" or "they/them". An empty string clears it, so the account default is used.
-     */
-    private String pronouns;
-
 }

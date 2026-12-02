@@ -64,12 +64,6 @@ Post Version
     IG_POST_VERSION
     IG_POST_ACCOUNT_NAME
     IG_POST_DEFAULT_HASHTAGS
-    IG_POST_DEFAULT_PRONOUNS - Optional, default she/her. Pronouns the LLM captions and editor reasons use for players
-
-A player's own pronouns override the default: `PATCH /api/player/{playerId}` `{"pronouns": "he/him"}` (an empty
-string clears it). Captions and editor reasons that use pronouns from the other set (he/him/his vs she/her/hers) are
-rejected; they/them is never rejected because it can refer to the team. Create the column with
-`src/main/resources/database/player_pronouns.sql`.
 
 Stat Image generator
     

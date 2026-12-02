@@ -1,7 +1,5 @@
 package com.ko.footballupdater.llm;
 
-import com.ko.footballupdater.utils.Pronouns;
-
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -20,6 +18,9 @@ public final class CaptionValidator {
 
     private static final Pattern PLACEHOLDER_PATTERN = Pattern.compile("\\{([^}]*)}");
 
+    // The account covers women's football, so captions use she/her. They/them isn't checked, it can mean the team.
+    private static final Pattern WRONG_PRONOUN_PATTERN = Pattern.compile("(?i)\\b(he|him|his|himself)\\b");
+
     private CaptionValidator() {
     }
 
@@ -33,14 +34,6 @@ public final class CaptionValidator {
      */
     public static List<String> validate(String body, Map<String, String> placeholders, Set<String> allowedNumbers,
                                         Collection<String> knownNames, String hashtagSuffix) {
-        return validate(body, placeholders, allowedNumbers, knownNames, hashtagSuffix, null);
-    }
-
-    /**
-     * @param pronouns the player's pronouns, e.g. "she/her"; pronouns from a contradicting set are rejected. Null skips the check.
-     */
-    public static List<String> validate(String body, Map<String, String> placeholders, Set<String> allowedNumbers,
-                                        Collection<String> knownNames, String hashtagSuffix, String pronouns) {
         List<String> errors = new ArrayList<>();
         if (body == null || body.isBlank()) {
             errors.add("Caption is empty");
@@ -66,11 +59,13 @@ public final class CaptionValidator {
             }
         }
 
-        if (pronouns != null) {
-            List<String> wrongPronouns = Pronouns.findContradicting(body, pronouns);
-            if (!wrongPronouns.isEmpty()) {
-                errors.add("Pronouns that don't match the player's (" + pronouns + "): " + String.join(", ", wrongPronouns));
-            }
+        Matcher pronounMatcher = WRONG_PRONOUN_PATTERN.matcher(body);
+        List<String> wrongPronouns = new ArrayList<>();
+        while (pronounMatcher.find()) {
+            wrongPronouns.add(pronounMatcher.group());
+        }
+        if (!wrongPronouns.isEmpty()) {
+            errors.add("Players are women, use she/her instead of: " + String.join(", ", wrongPronouns));
         }
 
         List<String> ungroundedNumbers = GroundingValidator.findUngroundedNumbers(body, allowedNumbers);

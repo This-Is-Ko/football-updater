@@ -49,12 +49,6 @@ public class Player {
     @Column(name = "shirt_number")
     private Integer shirtNumber;
 
-    /**
-     * Pronouns used in generated captions, e.g. "she/her". Null uses ig.post.defaultPronouns.
-     */
-    @Column(name = "pronouns", length = 32)
-    private String pronouns;
-
     @OneToMany
     @JoinColumn(name = "image_id")
     @JdbcTypeCode(SqlTypes.JSON)

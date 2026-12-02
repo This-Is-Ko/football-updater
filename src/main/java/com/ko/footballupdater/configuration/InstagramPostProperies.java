@@ -19,9 +19,4 @@ public class InstagramPostProperies {
 
     private String defaultHashtags;
 
-    /**
-     * Pronouns for players without their own, used in generated captions. This account covers women's football.
-     */
-    private String defaultPronouns = "she/her";
-
 }

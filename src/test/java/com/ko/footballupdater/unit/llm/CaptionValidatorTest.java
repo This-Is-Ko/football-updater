@@ -109,6 +109,22 @@ public class CaptionValidatorTest {
     }
 
     @Test
+    public void validate_maleThirdPersonPronouns_error() {
+        assertTrue(validate("{player} made his mark with 2 goals").stream().anyMatch(e -> e.contains("use she/her instead of: his")));
+        assertFalse(validate("What a game. He was everywhere for {team}").isEmpty());
+        assertFalse(validate("{player} got himself 2 goals").isEmpty());
+    }
+
+    @Test
+    public void validate_sheHerAndTheyAndLookalikeWords_noErrors() {
+        assertTrue(validate("{player} made her mark with 2 goals, she was everywhere").isEmpty());
+        // they/their can mean the team
+        assertTrue(validate("{player} scored 2 and they won").isEmpty());
+        // words containing he/his aren't pronouns
+        assertTrue(validate("This is where {player} shines, here with 2 goals. The header was hers").isEmpty());
+    }
+
+    @Test
     public void render_replacesPlaceholdersWithDatabaseNames() {
         assertEquals("Jamie Rivers for Northfield FC", CaptionValidator.render("{player} for {team}", placeholders()));
     }
