@@ -55,8 +55,9 @@ public class ParsingService {
 
                 for (DataSourceParser dataSourceParser : dataSourceParsers) {
                     if (dataSourceParser.getDataSourceSiteName().equals(dataSource.getSiteName())) {
+                        String fetchUrl = dataSourceParser.resolvePlayerDataUrl(dataSource.getUrl());
                         try {
-                            Document doc = Jsoup.connect(dataSource.getUrl()).ignoreContentType(true).get();
+                            Document doc = Jsoup.connect(fetchUrl).ignoreContentType(true).get();
                             PlayerMatchPerformanceStats playerMatchPerformanceStats = dataSourceParser.parsePlayerMatchData(player, doc, dataSource.getUrl(), skipLatestMatchCheck);
                             if (playerMatchPerformanceStats != null) {
                                 log.atInfo().setMessage(dataSource.getSiteName() + " - Successfully parse player data").addKeyValue("player", player.getName()).log();
@@ -66,7 +67,7 @@ public class ParsingService {
                                 log.atInfo().setMessage(dataSource.getSiteName() + " - Unable to construct stats object").addKeyValue("player", player.getName()).log();
                             }
                         } catch (HttpStatusException ex) {
-                            log.atWarn().setMessage(dataSource.getSiteName() + " - Status=" + ex.getStatusCode() + " - Unable to retrieve page at " + dataSource.getUrl()).addKeyValue("player", player.getName()).log();
+                            log.atWarn().setMessage(dataSource.getSiteName() + " - Status=" + ex.getStatusCode() + " - Unable to retrieve page at " + fetchUrl).addKeyValue("player", player.getName()).log();
                             if (ex.getStatusCode() == 429) {
                                 // Sleep for longer
                                 log.atInfo().setMessage("Added wait time of 20 sec").addKeyValue("player", player.getName()).log();
@@ -74,7 +75,7 @@ public class ParsingService {
                             }
                             return null;
                         } catch (IOException ex) {
-                            log.atWarn().setMessage(dataSource.getSiteName() + " - Unable to retrieve page at " + dataSource.getUrl()).setCause(ex).addKeyValue("player", player.getName()).log();
+                            log.atWarn().setMessage(dataSource.getSiteName() + " - Unable to retrieve page at " + fetchUrl).setCause(ex).addKeyValue("player", player.getName()).log();
                             return null;
                         }
                         break;

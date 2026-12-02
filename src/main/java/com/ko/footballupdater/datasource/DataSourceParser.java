@@ -19,4 +19,12 @@ public interface DataSourceParser {
 
     void parseSquadDataForTeam(Team team, DataSource dataSource, List<Player> players);
 
+    /**
+     * URL to fetch for a player's stored data source URL. Defaults to the stored URL; a source can rebuild it,
+     * e.g. so a host change doesn't need every stored URL updated.
+     */
+    default String resolvePlayerDataUrl(String storedUrl) {
+        return storedUrl;
+    }
+
 }

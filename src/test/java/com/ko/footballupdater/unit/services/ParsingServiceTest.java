@@ -72,6 +72,8 @@ public class ParsingServiceTest {
 
         when(fotmobDataSource.parsePlayerMatchData(any(Player.class), any(Document.class), anyString(), anyBoolean())).thenReturn(new PlayerMatchPerformanceStats(DataSourceSiteName.FOTMOB));
         when(fotmobDataSource.getDataSourceSiteName()).thenReturn(DataSourceSiteName.FOTMOB);
+        when(fotmobDataSource.resolvePlayerDataUrl(anyString())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(fbrefDataSource.resolvePlayerDataUrl(anyString())).thenAnswer(invocation -> invocation.getArgument(0));
         when(fbrefDataSource.parsePlayerMatchData(any(Player.class), any(Document.class), anyString(), anyBoolean())).thenReturn(new PlayerMatchPerformanceStats(DataSourceSiteName.FBREF));
         when(fbrefDataSource.getDataSourceSiteName()).thenReturn(DataSourceSiteName.FBREF);
     }
