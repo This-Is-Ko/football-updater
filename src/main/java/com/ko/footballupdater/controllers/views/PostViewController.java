@@ -10,7 +10,7 @@ import com.ko.footballupdater.models.form.PrepareStandoutImageDto;
 import com.ko.footballupdater.models.form.PrepareSummaryPostDto;
 import com.ko.footballupdater.models.form.UploadPostDto;
 import com.ko.footballupdater.services.FacebookApiService;
-import com.ko.footballupdater.services.PlayerService;
+import com.ko.footballupdater.services.PlayerSyncService;
 import com.ko.footballupdater.services.PostService;
 import com.ko.footballupdater.services.TiktokApiService;
 import com.ko.footballupdater.utils.MessageType;
@@ -19,6 +19,7 @@ import jakarta.annotation.Nullable;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
@@ -42,9 +44,6 @@ public class PostViewController {
     private PostService postService;
 
     @Autowired
-    private PlayerService playerService;
-
-    @Autowired
     private FacebookApiService facebookApiService;
 
     @Autowired
@@ -52,6 +51,9 @@ public class PostViewController {
 
     @Autowired
     private PostHelper postHelper;
+
+    @Autowired
+    private PlayerSyncService playerSyncService;
 
     /**
      * Display all generated posts
@@ -284,21 +286,22 @@ public class PostViewController {
     }
 
     /**
-     * Force update player data
-     * @return redirect to upload post view
+     * Start the all-players data sync in the background (dashboard sync button)
+     * @return current sync status, 202 if started or 409 if a sync is already running
      */
-    @GetMapping("/check-for-new")
-    public String checkForNewPosts(Model model, RedirectAttributes redirectAttributes) {
-        try {
-            playerService.updateDataForAllPlayers();
-            redirectAttributes.addFlashAttribute("message", "Checking new player data completed successfully!");
-            redirectAttributes.addFlashAttribute("messageType", MessageType.SUCCESS.getType());
-            return "redirect:/posts";
-        } catch (Exception ex) {
-            log.atError().setMessage("Force updating players failed").setCause(ex).log();
-            redirectAttributes.addFlashAttribute("message", "Checking new player data failed! - " + ex.getMessage());
-            redirectAttributes.addFlashAttribute("messageType", MessageType.ERROR.getType());
-            return "redirect:/posts";
-        }
+    @PostMapping("/sync")
+    @ResponseBody
+    public ResponseEntity<PlayerSyncService.SyncStatus> startPlayerSync() {
+        boolean started = playerSyncService.start();
+        return ResponseEntity.status(started ? HttpStatus.ACCEPTED : HttpStatus.CONFLICT).body(playerSyncService.getStatus());
+    }
+
+    /**
+     * Status of the latest dashboard-triggered sync
+     */
+    @GetMapping("/sync/status")
+    @ResponseBody
+    public PlayerSyncService.SyncStatus playerSyncStatus() {
+        return playerSyncService.getStatus();
     }
 }
