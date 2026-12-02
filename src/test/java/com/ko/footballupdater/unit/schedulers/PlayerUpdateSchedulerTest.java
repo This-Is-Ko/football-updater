@@ -11,6 +11,9 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import org.mockito.Spy;
+import com.ko.footballupdater.utils.OpenEntityManagerRunner;
+import com.ko.footballupdater.unit.utils.OpenEntityManagerRunnerTest;
 import org.springframework.scheduling.annotation.Scheduled;
 
 import java.lang.reflect.Method;
@@ -31,6 +34,9 @@ public class PlayerUpdateSchedulerTest {
 
     @Mock
     private PlayerService playerService;
+
+    @Spy
+    private OpenEntityManagerRunner openEntityManagerRunner = new OpenEntityManagerRunner(OpenEntityManagerRunnerTest.mockEntityManagerFactory());
 
     @Mock
     private FacebookApiService facebookApiService;

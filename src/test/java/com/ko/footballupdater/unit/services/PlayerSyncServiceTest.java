@@ -3,6 +3,8 @@ package com.ko.footballupdater.unit.services;
 import com.ko.footballupdater.responses.UpdatePlayersResponse;
 import com.ko.footballupdater.services.PlayerService;
 import com.ko.footballupdater.services.PlayerSyncService;
+import com.ko.footballupdater.unit.utils.OpenEntityManagerRunnerTest;
+import com.ko.footballupdater.utils.OpenEntityManagerRunner;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -21,7 +23,8 @@ import static org.mockito.Mockito.when;
 public class PlayerSyncServiceTest {
 
     private final PlayerService playerService = mock(PlayerService.class);
-    private final PlayerSyncService playerSyncService = new PlayerSyncService(playerService);
+    private final PlayerSyncService playerSyncService = new PlayerSyncService(playerService,
+            new OpenEntityManagerRunner(OpenEntityManagerRunnerTest.mockEntityManagerFactory()));
 
     private PlayerSyncService.SyncStatus awaitFinished() throws InterruptedException {
         long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
@@ -53,6 +56,19 @@ public class PlayerSyncServiceTest {
         assertEquals(4, status.playersUpdated());
         assertNotNull(status.startedAt());
         assertNotNull(status.finishedAt());
+    }
+
+    @Test
+    public void start_runsWithEntityManagerBound() throws Exception {
+        java.util.concurrent.atomic.AtomicBoolean bound = new java.util.concurrent.atomic.AtomicBoolean();
+        when(playerService.updateDataForAllPlayers()).thenAnswer(invocation -> {
+            bound.set(org.springframework.transaction.support.TransactionSynchronizationManager.getResourceMap().size() == 1);
+            return new UpdatePlayersResponse();
+        });
+
+        assertTrue(playerSyncService.start());
+        assertEquals(PlayerSyncService.State.DONE, awaitFinished().state());
+        assertTrue(bound.get(), "Lazy collections need an EntityManager bound to the background thread");
     }
 
     @Test

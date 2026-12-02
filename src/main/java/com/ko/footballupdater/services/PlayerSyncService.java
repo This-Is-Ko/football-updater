@@ -1,6 +1,7 @@
 package com.ko.footballupdater.services;
 
 import com.ko.footballupdater.responses.UpdatePlayersResponse;
+import com.ko.footballupdater.utils.OpenEntityManagerRunner;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -27,6 +28,8 @@ public class PlayerSyncService {
 
     private final PlayerService playerService;
 
+    private final OpenEntityManagerRunner openEntityManagerRunner;
+
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "dashboard-player-sync");
         thread.setDaemon(true);
@@ -35,8 +38,9 @@ public class PlayerSyncService {
 
     private volatile SyncStatus status = SyncStatus.idle();
 
-    public PlayerSyncService(PlayerService playerService) {
+    public PlayerSyncService(PlayerService playerService, OpenEntityManagerRunner openEntityManagerRunner) {
         this.playerService = playerService;
+        this.openEntityManagerRunner = openEntityManagerRunner;
     }
 
     /**
@@ -60,7 +64,7 @@ public class PlayerSyncService {
     private void run(Instant startedAt) {
         log.atInfo().setMessage("Dashboard player sync started").log();
         try {
-            UpdatePlayersResponse response = playerService.updateDataForAllPlayers();
+            UpdatePlayersResponse response = openEntityManagerRunner.run(playerService::updateDataForAllPlayers);
             int updated = response != null ? response.getNumPlayersUpdated() : 0;
             status = new SyncStatus(State.DONE, startedAt, Instant.now(), updated, null);
             log.atInfo().setMessage("Dashboard player sync completed - players updated: " + updated).log();
