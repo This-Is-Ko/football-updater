@@ -63,12 +63,16 @@ public class IdentityCrossCheck {
     private LlmProperties llmProperties;
 
     public boolean isAvailable() {
-        return llmClient.isEnabled();
+        return llmClient.isEnabled() && llmProperties.isVisionEnabled();
     }
 
     public Result check(Player player, PhotoCandidate candidate, BufferedImage image) {
         if (!llmClient.isEnabled()) {
             return Result.unknown("Jersey and name cross-check skipped (LLM disabled)");
+        }
+        if (!llmProperties.isVisionEnabled()) {
+            log.atInfo().setMessage("Identity cross-check skipped, vision is disabled (LLM_VISION_ENABLED=false)").log();
+            return Result.unknown("Jersey and name cross-check skipped (vision disabled)");
         }
         IdentityReadResponse read;
         try {

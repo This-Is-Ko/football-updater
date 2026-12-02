@@ -46,6 +46,10 @@ public class VisionFramer implements Framer {
         if (!llmClient.isEnabled()) {
             return centerFramer.frame(image, targetSize);
         }
+        if (!llmProperties.isVisionEnabled()) {
+            log.atInfo().setMessage("Vision is disabled (LLM_VISION_ENABLED=false), centering the photo instead").log();
+            return centerFramer.frame(image, targetSize);
+        }
         try {
             SubjectBoxResponse box = llmClient.generateStructured(llmProperties.getVisionModel(), SYSTEM_PROMPT,
                     "Find the main subject in this photo.", List.of(VisionImages.toJpeg(image)), SubjectBoxResponse.class);
