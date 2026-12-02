@@ -125,6 +125,7 @@ public class OpenAiCompatibleLlmClient implements LlmClient {
         while (true) {
             ObjectNode request = buildRequest(model, systemPrompt, userPrompt, images, responseType, schema, mode);
             String responseBody;
+            long start = System.nanoTime();
             try {
                 responseBody = webClient().post()
                         .uri("/chat/completions")
@@ -151,8 +152,30 @@ public class OpenAiCompatibleLlmClient implements LlmClient {
             }
 
             modeByModel.put(model, mode);
+            logUsage(model, mode, responseType, images.size(), responseBody, (System.nanoTime() - start) / 1_000_000);
             return parseResponse(responseBody, responseType, schema);
         }
+    }
+
+    private void logUsage(String model, ResponseFormatMode mode, Class<?> responseType, int imageCount, String responseBody, long millis) {
+        long promptTokens = -1;
+        long completionTokens = -1;
+        try {
+            JsonNode usage = objectMapper.readTree(responseBody).path("usage");
+            promptTokens = usage.path("prompt_tokens").asLong(-1);
+            completionTokens = usage.path("completion_tokens").asLong(-1);
+        } catch (Exception ignored) {
+            // usage is optional
+        }
+        log.atInfo().setMessage("LLM request completed")
+                .addKeyValue("model", model)
+                .addKeyValue("responseType", responseType.getSimpleName())
+                .addKeyValue("responseFormat", mode)
+                .addKeyValue("images", imageCount)
+                .addKeyValue("millis", millis)
+                .addKeyValue("promptTokens", promptTokens)
+                .addKeyValue("completionTokens", completionTokens)
+                .log();
     }
 
     private static ResponseFormatMode nextMode(ResponseFormatMode mode) {
