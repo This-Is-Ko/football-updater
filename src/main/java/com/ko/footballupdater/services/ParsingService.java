@@ -10,12 +10,12 @@ import com.ko.footballupdater.models.Team;
 import jakarta.validation.constraints.NotNull;
 import lombok.extern.slf4j.Slf4j;
 import org.jsoup.HttpStatusException;
-import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import com.ko.footballupdater.utils.PageFetcher;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -27,6 +27,9 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 @Service
 public class ParsingService {
+
+    @Autowired
+    private PageFetcher pageFetcher;
 
     @Autowired
     private List<DataSourceParser> dataSourceParsers;
@@ -57,7 +60,7 @@ public class ParsingService {
                     if (dataSourceParser.getDataSourceSiteName().equals(dataSource.getSiteName())) {
                         String fetchUrl = dataSourceParser.resolvePlayerDataUrl(dataSource.getUrl());
                         try {
-                            Document doc = Jsoup.connect(fetchUrl).ignoreContentType(true).get();
+                            Document doc = pageFetcher.fetch(fetchUrl);
                             PlayerMatchPerformanceStats playerMatchPerformanceStats = dataSourceParser.parsePlayerMatchData(player, doc, dataSource.getUrl(), skipLatestMatchCheck);
                             if (playerMatchPerformanceStats != null) {
                                 log.atInfo().setMessage(dataSource.getSiteName() + " - Successfully parse player data").addKeyValue("player", player.getName()).log();

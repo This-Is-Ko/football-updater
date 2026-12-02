@@ -11,6 +11,8 @@ import com.ko.footballupdater.models.Player;
 import com.ko.footballupdater.models.PlayerMatchPerformanceStats;
 import com.ko.footballupdater.services.ParsingService;
 import org.jsoup.Connection;
+import com.ko.footballupdater.configuration.FetchProperties;
+import com.ko.footballupdater.utils.PageFetcher;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.junit.jupiter.api.AfterEach;
@@ -18,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.MockedStatic;
+import org.mockito.Spy;
 import org.mockito.MockitoAnnotations;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -56,6 +59,9 @@ public class ParsingServiceTest {
         add(DataSourceSiteName.FOTMOB);
         add(DataSourceSiteName.FBREF);
     }};
+
+    @Spy
+    private PageFetcher pageFetcher = new PageFetcher(new FetchProperties());
 
     private MockedStatic<Jsoup> jsoupMockedStatic = mockStatic(Jsoup.class);
 

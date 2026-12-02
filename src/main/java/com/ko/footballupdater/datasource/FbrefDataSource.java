@@ -11,11 +11,12 @@ import com.ko.footballupdater.models.Team;
 import com.ko.footballupdater.utils.StatHelper;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
-import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
 import org.springframework.beans.factory.annotation.Qualifier;
+import com.ko.footballupdater.utils.PageFetcher;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.text.DateFormat;
@@ -35,6 +36,9 @@ import static com.ko.footballupdater.datasource.ParsingHelper.parseIntegerOrNull
 @Component
 @Qualifier("fbref")
 public class FbrefDataSource implements DataSourceParser {
+
+    @Autowired
+    private PageFetcher pageFetcher;
 
     @Getter
     private final DataSourceSiteName dataSourceSiteName = DataSourceSiteName.FBREF;
@@ -173,7 +177,7 @@ public class FbrefDataSource implements DataSourceParser {
     @Override
     public void parseSquadDataForTeam(Team team, DataSource dataSource, List<Player> players) {
         try {
-            Document doc = Jsoup.connect(dataSource.getUrl()).get();
+            Document doc = pageFetcher.fetch(dataSource.getUrl());
 
             Element tableElement = doc.getElementById("roster");
             if (tableElement == null) {
