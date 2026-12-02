@@ -66,6 +66,19 @@ public class CaptionAgentTest {
     }
 
     @Test
+    public void generateCaption_promptSaysWomensFootballAndHisIsRetried() {
+        llmClient.thenReturn(new CaptionResponse("{player} made his mark with 2 goals"))
+                .thenReturn(new CaptionResponse("{player} made her mark with 2 goals"));
+
+        CaptionAgent.CaptionResult result = captionAgent.generateCaption(post, List.of(), HASHTAGS, knownNames);
+
+        assertTrue(llmClient.calls.get(0).systemPrompt().contains("This account covers women's football. Refer to players only with she/her."));
+        assertEquals(CaptionSource.LLM, result.source());
+        assertEquals("Jamie Rivers made her mark with 2 goals" + HASHTAGS, result.caption());
+        assertTrue(llmClient.calls.get(1).userPrompt().contains("use she/her instead of: his"));
+    }
+
+    @Test
     public void generateCaption_invalidTwice_templateCaption() {
         llmClient.thenReturn(new CaptionResponse("{player} with 5 goals"))
                 .thenReturn(new CaptionResponse("{player} and Casey Moor star"));

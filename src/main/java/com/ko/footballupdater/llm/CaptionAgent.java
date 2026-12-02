@@ -44,6 +44,7 @@ public class CaptionAgent {
             The stat images are attached to the post, so the caption is a short hook, not a list of stats.
 
             Rules:
+            - This account covers women's football. Refer to players only with she/her.
             - Refer to people and teams only with these placeholders: %s. Never write a player, team or club name yourself.
             - Only use numbers that appear in the post's stats or match data. Don't calculate, round differently or estimate.
             - Don't write hashtags, @mentions or links. Hashtags are added automatically after your caption.

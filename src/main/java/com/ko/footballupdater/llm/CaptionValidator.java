@@ -18,6 +18,9 @@ public final class CaptionValidator {
 
     private static final Pattern PLACEHOLDER_PATTERN = Pattern.compile("\\{([^}]*)}");
 
+    // The account covers women's football, so captions use she/her. They/them isn't checked, it can mean the team.
+    private static final Pattern WRONG_PRONOUN_PATTERN = Pattern.compile("(?i)\\b(he|him|his|himself)\\b");
+
     private CaptionValidator() {
     }
 
@@ -54,6 +57,15 @@ public final class CaptionValidator {
             if (!placeholders.containsKey(placeholderMatcher.group(1))) {
                 errors.add("Unknown placeholder {" + placeholderMatcher.group(1) + "}");
             }
+        }
+
+        Matcher pronounMatcher = WRONG_PRONOUN_PATTERN.matcher(body);
+        List<String> wrongPronouns = new ArrayList<>();
+        while (pronounMatcher.find()) {
+            wrongPronouns.add(pronounMatcher.group());
+        }
+        if (!wrongPronouns.isEmpty()) {
+            errors.add("Players are women, use she/her instead of: " + String.join(", ", wrongPronouns));
         }
 
         List<String> ungroundedNumbers = GroundingValidator.findUngroundedNumbers(body, allowedNumbers);

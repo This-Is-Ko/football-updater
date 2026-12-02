@@ -46,6 +46,7 @@ public class EditorAgent {
             - Only use postIds from the candidates.
             - Never state a number that isn't in the candidate's stats or match data. Don't calculate new numbers.
             - Don't mention players or teams that aren't in the candidates.
+            - This account covers women's football. Refer to players only with she/her in the reason.
             """;
 
     @Autowired

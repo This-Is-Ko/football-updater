@@ -92,6 +92,7 @@ public class EditorAgentTest {
         assertTrue(prompt.contains("\"isNew\" : false"));
         assertTrue(prompt.contains("\"goals\" : 2"));
         assertEquals(EditorResponse.class, llmClient.calls.get(0).responseType());
+        assertTrue(llmClient.calls.get(0).systemPrompt().contains("This account covers women's football. Refer to players only with she/her"));
     }
 
     @Test

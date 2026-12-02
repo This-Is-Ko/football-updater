@@ -68,6 +68,10 @@ public class VisionQaService {
         if (!llmClient.isEnabled()) {
             return;
         }
+        if (!llmProperties.isVisionEnabled()) {
+            log.atInfo().setMessage("Vision QA skipped, vision is disabled (LLM_VISION_ENABLED=false)").addKeyValue("postId", post.getId()).log();
+            return;
+        }
         try {
             List<LlmClient.LlmImage> images = loadImages(post);
             if (images.isEmpty()) {

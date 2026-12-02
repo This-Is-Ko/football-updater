@@ -143,22 +143,35 @@ public class PlayerService {
     }
 
     public UpdatePlayersResponse updateDataForPlayer(Integer playerId) throws NotFoundException, InterruptedException {
+        return updateDataForPlayer(playerId, false);
+    }
+
+    /**
+     * @param force re-parse the player's latest match even if it was already checked
+     */
+    public UpdatePlayersResponse updateDataForPlayer(Integer playerId, boolean force) throws NotFoundException, InterruptedException {
         // Find latest match data for individual player
         Optional<Player> requestPlayersToUpdate = playerRepository.findById(playerId);
         if (requestPlayersToUpdate.isEmpty()) {
             throw new NotFoundException("Player name not found");
         }
-        return updateDataForPlayers(requestPlayersToUpdate.stream().toList());
+        return updateDataForPlayers(force, requestPlayersToUpdate.stream().toList());
     }
 
     public UpdatePlayersResponse updateDataForPlayers(List<Player> requestPlayersToUpdate) throws InterruptedException {
+        return updateDataForPlayers(false, requestPlayersToUpdate);
+    }
+
+    public UpdatePlayersResponse updateDataForPlayers(boolean force, List<Player> requestPlayersToUpdate) throws InterruptedException {
         UpdatePlayersResponse response = new UpdatePlayersResponse();
 
         // Find latest match data for each player
         List<Post> posts = new ArrayList<>();
 
         for (Player player : requestPlayersToUpdate) {
-            PlayerMatchPerformanceStats playerMatchPerformanceStats = parsingService.parsePlayerMatchData(player);
+            PlayerMatchPerformanceStats playerMatchPerformanceStats = force
+                    ? parsingService.parsePlayerMatchData(player, true)
+                    : parsingService.parsePlayerMatchData(player);
             if (playerMatchPerformanceStats == null) {
                 // No new updates
                 continue;

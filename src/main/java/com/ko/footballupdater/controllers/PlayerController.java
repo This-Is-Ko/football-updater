@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -89,10 +90,12 @@ public class PlayerController {
 
     @GetMapping(path="/data/update/{playerId}")
     public @ResponseBody ResponseEntity<UpdatePlayersResponse> dataUpdateForPlayer(
-            @PathVariable("playerId") Integer playerId
+            @PathVariable("playerId") Integer playerId,
+            @RequestParam(value = "force", required = false, defaultValue = "false") boolean force
     ) {
         try {
-            return ResponseEntity.ok(playerService.updateDataForPlayer(playerId));
+            // force=true re-parses the player's latest match even if it was already checked
+            return ResponseEntity.ok(playerService.updateDataForPlayer(playerId, force));
         } catch (Exception ex) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "Updating player failed", ex);

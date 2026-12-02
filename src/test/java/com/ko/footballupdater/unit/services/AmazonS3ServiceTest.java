@@ -126,6 +126,24 @@ public class AmazonS3ServiceTest {
     }
 
     @Test
+    public void uploadToS3_s3Disabled_pointsPostAtLocalImages() throws Exception {
+        when(amazonS3Properties.isEnabled()).thenReturn(false);
+        Post realPost = new Post();
+        realPost.setPlayer(new Player("Player1"));
+        realPost.setImagesUrls(new ArrayList<>(List.of("/generated-images/stats1.jpg")));
+        realPost.setImagesFileNames(new ArrayList<>(List.of("standout.jpg")));
+
+        amazonS3Service.uploadToS3(realPost, true);
+
+        verify(s3Client, never()).putObject(any(PutObjectRequest.class));
+        assertEquals(List.of("/generated-images/standout.jpg", "/generated-images/stats1.jpg"), realPost.getImagesUrls());
+
+        realPost.setImagesFileNames(new ArrayList<>(List.of("stats2.jpg")));
+        amazonS3Service.uploadToS3(realPost, false);
+        assertEquals(List.of("/generated-images/standout.jpg", "/generated-images/stats1.jpg", "/generated-images/stats2.jpg"), realPost.getImagesUrls());
+    }
+
+    @Test
     public void uploadToS3_amazonServiceException_exceptionThrown() {
         when(post.getImagesFileNames()).thenReturn(Collections.singletonList("image.jpg"));
 

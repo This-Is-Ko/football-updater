@@ -119,6 +119,28 @@ LLM editor and caption agents (optional)
     LLM_MODEL - Optional, default claude-sonnet-5-5
     LLM_MAX_POSTS_PER_RUN - Optional, default 10
     LLM_CAPTION_EXAMPLES_LOCATION - Optional, default classpath:llm/caption-examples.txt
+    LLM_PROVIDER - Optional, default anthropic. openai uses any OpenAI-compatible server instead (see below)
+    LLM_TIMEOUT_SECONDS - Optional, default 120
+    LLM_MAX_TOKENS - Optional, default 16000
+    LLM_VISION_ENABLED - Optional, default true. false skips photo framing (centre crop instead), vision QA and the
+                         identity cross-check, e.g. when the model can't read images
+
+Running the LLM steps on a local OpenAI-compatible server (e.g. oMLX on a Mac Studio)
+
+    LLM_ENABLED=true
+    LLM_PROVIDER=openai
+    LLM_BASE_URL=http://mac-studio.local:8000/v1     (include the /v1 path)
+    LLM_API_KEY=                                    (only if the server needs one)
+    LLM_MODEL=<text model id from /v1/models>
+    LLM_VISION_MODEL=<vision model id from /v1/models, or set LLM_VISION_ENABLED=false>
+    LLM_TIMEOUT_SECONDS=300                          (local models are slower)
+
+The app calls `{LLM_BASE_URL}/chat/completions` with the same prompts and JSON schemas as the Anthropic path.
+It asks for `response_format` `json_schema` first; if the server rejects that it falls back to `json_object` with
+the schema in the system prompt, then to the prompt alone, and remembers what works per model. `<think>` blocks and
+Markdown code fences are stripped before parsing, and invalid output falls back to the rules and template captions
+like any other LLM failure. At startup the app logs whether `{LLM_BASE_URL}/models` is reachable and lists the
+configured models; it never stops startup.
 
 After each player update, new posts go into an approval queue at `/posts/review` (requires the dashboard login).
 With the LLM enabled, an editor agent picks which posts to publish, the post type and up to 5 stats to feature, and a
