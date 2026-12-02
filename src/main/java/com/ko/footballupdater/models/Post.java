@@ -113,14 +113,14 @@ public class Post {
     /**
      * Why the editor (LLM or rule-based fallback) picked this post type and stats, shown to the reviewer.
      */
-    @Column(name = "llm_reason", length = 2000)
+    @Column(name = "llm_reason", columnDefinition = "TEXT")
     private String llmReason;
 
     /**
      * Stat field names the editor chose to feature.
      */
     @Convert(converter = StringListConverter.class)
-    @Column(name = "featured_stats", length = 1000)
+    @Column(name = "featured_stats", columnDefinition = "TEXT")
     private List<String> featuredStats;
 
     /**
@@ -140,7 +140,7 @@ public class Post {
     /**
      * Vision QA issues as a JSON array of {type, detail}.
      */
-    @Column(name = "qa_issues", length = 4000)
+    @Column(name = "qa_issues", columnDefinition = "TEXT")
     private String qaIssues;
 
     @Column(name = "qa_checked_at")
@@ -149,7 +149,7 @@ public class Post {
     /**
      * Where the standout background photo came from, when a photo was used.
      */
-    @Column(name = "photo_source_url", length = 2000)
+    @Column(name = "photo_source_url", columnDefinition = "TEXT")
     private String photoSourceUrl;
 
     @Column(name = "photo_source_name", length = 64)
@@ -158,7 +158,7 @@ public class Post {
     /**
      * Free-text licence or credit for the photo.
      */
-    @Column(name = "photo_licence", length = 500)
+    @Column(name = "photo_licence", columnDefinition = "TEXT")
     private String photoLicence;
 
     /**
@@ -170,7 +170,7 @@ public class Post {
     /**
      * The matcher's reasons, one per line.
      */
-    @Column(name = "photo_match_notes", length = 1000)
+    @Column(name = "photo_match_notes", columnDefinition = "TEXT")
     private String photoMatchNotes;
 
     /**
