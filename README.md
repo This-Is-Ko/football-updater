@@ -147,6 +147,9 @@ Standout photo pipeline
     PHOTO_MATCHER - Optional, default NOOP. NOOP only accepts photos picked on the review page. FACE_SIDECAR matches faces
     PHOTO_FRAMER - Optional, default CENTER. VISION asks the vision model where the player is
 
+Photo download size, timeout and User-Agent are fixed in application.properties. Wikimedia refuses downloads without
+a descriptive User-Agent.
+
 On the review page, "Use photo URL" downloads an http/https image (size limit, timeout, no private addresses), frames
 it, regenerates the standout image, re-runs QA and stores the photo URL and licence on the post. Create the new columns
 with `src/main/resources/database/photo_pipeline.sql`.

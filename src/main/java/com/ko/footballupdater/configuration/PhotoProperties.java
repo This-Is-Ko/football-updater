@@ -37,6 +37,11 @@ public class PhotoProperties {
     private int downloadTimeoutSeconds = 10;
 
     /**
+     * User-Agent sent when downloading photos. Some hosts, such as Wikimedia, refuse requests without a descriptive one.
+     */
+    private String userAgent = "football-updater/1.0 (+https://github.com/This-Is-Ko/football-updater)";
+
+    /**
      * Largest image (width x height) that will be decoded, to avoid decompression bombs.
      */
     private long maxImagePixels = 40_000_000L;
