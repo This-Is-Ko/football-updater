@@ -20,6 +20,7 @@ import com.ko.footballupdater.services.PlayerViewService;
 import com.ko.footballupdater.services.TeamViewService;
 import com.ko.footballupdater.services.PlayerService;
 import com.ko.footballupdater.services.PlayerSyncService;
+import com.ko.footballupdater.services.PlayerUpdateService;
 import com.ko.footballupdater.services.PostService;
 import com.ko.footballupdater.services.TiktokApiService;
 import com.ko.footballupdater.utils.PostHelper;
@@ -91,6 +92,9 @@ public class SecurityConfigTest {
     private FaceEnrolmentService faceEnrolmentService;
     @MockBean
     private PlayerSyncService playerSyncService;
+
+    @MockBean
+    private PlayerUpdateService playerUpdateService;
 
     private static MockHttpServletRequestBuilder browser(MockHttpServletRequestBuilder builder) {
         return builder.accept(MediaType.TEXT_HTML);

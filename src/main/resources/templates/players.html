@@ -8,7 +8,9 @@
             <br>
             <h2>Players</h2>
             <br>
-            <div class="table-responsive">
+            <div class="table-responsive" id="players-table"
+                 th:data-csrf-header="${_csrf.headerName}" th:data-csrf-token="${_csrf.token}"
+                 th:data-status-url="@{/players/update-status}" th:data-review-url="@{/posts/review}">
                 <table class="table table-bordered">
                     <thead>
                     <tr>
@@ -20,6 +22,7 @@
                         <th>Match Date</th>
                         <th>Team</th>
                         <th>ID</th>
+                        <th>Update</th>
                     </tr>
                     </thead>
                     <tbody>
@@ -41,10 +44,111 @@
                         <td th:if="${ player.team != null}" th:text="${player.team.name}"></td>
                         <td th:if="${ player.team == null}"></td>
                         <td th:text="${player.id}"></td>
+                        <td class="player-update" th:data-player-id="${player.id}">
+                            <div class="text-nowrap">
+                                <button type="button" class="btn btn-sm btn-primary update-button" title="Check for a new match now"
+                                        th:data-update-url="@{/players/{id}/update(id=${player.id})}">Update now</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary update-button" title="Parse the latest match again, even if it was already checked"
+                                        th:data-update-url="@{/players/{id}/update(id=${player.id},force=true)}">Re-check</button>
+                            </div>
+                            <span class="update-status small"></span>
+                        </td>
                     </tr>
                     </tbody>
                 </table>
             </div>
         </div>
+
+        <script>
+            (function () {
+                const table = document.getElementById('players-table');
+                const cells = {};
+                document.querySelectorAll('td.player-update').forEach(cell => { cells[cell.dataset.playerId] = cell; });
+                let pollTimer = null;
+
+                function time(value) {
+                    return value ? new Date(value).toLocaleTimeString() : '';
+                }
+
+                // Show one player's update status, returns true while it is still queued or running
+                function render(status) {
+                    const cell = cells[String(status.playerId)];
+                    if (!cell) return false;
+                    const statusEl = cell.querySelector('.update-status');
+                    const buttons = cell.querySelectorAll('.update-button');
+                    const active = status.state === 'QUEUED' || status.state === 'RUNNING';
+                    buttons.forEach(b => { b.disabled = active; });
+                    statusEl.className = 'update-status small';
+                    if (status.state === 'QUEUED') {
+                        statusEl.textContent = 'Queued, waiting for another update to finish';
+                    } else if (status.state === 'RUNNING') {
+                        statusEl.textContent = 'Updating since ' + time(status.startedAt) + '...';
+                    } else if (status.state === 'DONE') {
+                        statusEl.classList.add('text-success');
+                        statusEl.innerHTML = '';
+                        if (status.playersUpdated > 0) {
+                            statusEl.append('Done at ' + time(status.finishedAt) + ': ' + (status.force ? 'latest match checked again' : 'new match found') + ', see ');
+                            const link = document.createElement('a');
+                            link.href = table.dataset.reviewUrl;
+                            link.textContent = 'Review Drafts';
+                            statusEl.append(link);
+                        } else {
+                            statusEl.append('Done at ' + time(status.finishedAt) + ': no new match');
+                        }
+                    } else if (status.state === 'FAILED') {
+                        statusEl.classList.add('text-danger');
+                        statusEl.textContent = 'Failed at ' + time(status.finishedAt) + ': ' + status.error;
+                    }
+                    return active;
+                }
+
+                function poll() {
+                    fetch(table.dataset.statusUrl, {headers: {'Accept': 'application/json'}})
+                        .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+                        .then(statuses => {
+                            let anyActive = false;
+                            Object.values(statuses).forEach(status => { if (render(status)) anyActive = true; });
+                            if (!anyActive && pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+                            return anyActive;
+                        })
+                        .catch(() => { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } });
+                }
+
+                function startPolling() {
+                    if (!pollTimer) pollTimer = setInterval(poll, 3000);
+                }
+
+                document.querySelectorAll('.update-button').forEach(button => {
+                    button.addEventListener('click', function () {
+                        const cell = button.closest('td.player-update');
+                        const statusEl = cell.querySelector('.update-status');
+                        cell.querySelectorAll('.update-button').forEach(b => { b.disabled = true; });
+                        const headers = {'Accept': 'application/json'};
+                        headers[table.dataset.csrfHeader] = table.dataset.csrfToken;
+                        fetch(button.dataset.updateUrl, {method: 'POST', headers: headers})
+                            .then(r => {
+                                if (r.status !== 202 && r.status !== 409) throw new Error('HTTP ' + r.status);
+                                return r.json();
+                            })
+                            .then(status => { if (render(status)) startPolling(); })
+                            .catch(err => {
+                                cell.querySelectorAll('.update-button').forEach(b => { b.disabled = false; });
+                                statusEl.className = 'update-status small text-danger';
+                                statusEl.textContent = 'Could not start update: ' + err.message;
+                            });
+                    });
+                });
+
+                // Show updates started earlier, e.g. before a page reload, and keep following running ones
+                fetch(table.dataset.statusUrl, {headers: {'Accept': 'application/json'}})
+                    .then(r => r.ok ? r.json() : {})
+                    .then(statuses => {
+                        let anyActive = false;
+                        Object.values(statuses).forEach(status => { if (render(status)) anyActive = true; });
+                        if (anyActive) startPolling();
+                    })
+                    .catch(() => {});
+            })();
+        </script>
     </body>
 </html>
