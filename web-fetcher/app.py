@@ -22,8 +22,9 @@ ALLOWED_HOSTS = {
     ).split(",")
     if host.strip()
 }
-# Upstream headers worth passing back; hop-by-hop and encoding headers are dropped
-PASS_HEADERS = ("content-type",)
+# Upstream headers worth passing back; hop-by-hop and encoding headers are dropped.
+# Retry-After tells the Java app how long to pause a site that rate limits us
+PASS_HEADERS = ("content-type", "retry-after")
 
 app = FastAPI(title="web-fetcher")
 

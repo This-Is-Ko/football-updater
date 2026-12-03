@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ko.footballupdater.configuration.PhotoProperties;
 import com.ko.footballupdater.services.FacebookApiService;
+import com.ko.footballupdater.utils.UpdateRunCache;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -56,6 +57,12 @@ public class InstagramGraphClient {
     @Autowired
     private PhotoProperties photoProperties;
 
+    @Autowired
+    private UpdateRunCache runCache;
+
+    // A field so tests can point it at a local server
+    private String graphBaseUrl = GRAPH_BASE_URL;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
             .followRedirects(HttpClient.Redirect.NORMAL).build();
@@ -63,9 +70,15 @@ public class InstagramGraphClient {
     private final Map<String, String> hashtagIds = new ConcurrentHashMap<>();
 
     /**
-     * Recent posts of another Instagram professional account.
+     * Recent posts of another Instagram professional account. In a player update run each account is read once,
+     * however many players from the match need a photo, and an account that fails isn't retried in that run.
      */
     public List<IgPost> accountPosts(String username, int limit) throws Exception {
+        String key = "ig-account:" + username.trim().toLowerCase(Locale.ROOT) + ":" + limit;
+        return runCache.getCachingFailures(key, () -> List.copyOf(loadAccountPosts(username, limit)));
+    }
+
+    private List<IgPost> loadAccountPosts(String username, int limit) throws Exception {
         String fields = "business_discovery.username(" + username + "){media.limit(" + limit + "){" + MEDIA_FIELDS + "}}";
         JsonNode root = get("/" + userId(), Map.of("fields", fields));
         return parsePosts(root.path("business_discovery").path("media").path("data"));
@@ -73,9 +86,14 @@ public class InstagramGraphClient {
 
     /**
      * Posts from the last 24 hours with a hashtag. Instagram doesn't return the owner's username.
+     * Read once per player update run, like {@link #accountPosts}.
      */
     public List<IgPost> hashtagPosts(String hashtag, int limit) throws Exception {
         String tag = hashtag.trim().replace("#", "").toLowerCase(Locale.ROOT);
+        return runCache.getCachingFailures("ig-hashtag:" + tag + ":" + limit, () -> List.copyOf(loadHashtagPosts(tag, limit)));
+    }
+
+    private List<IgPost> loadHashtagPosts(String tag, int limit) throws Exception {
         String hashtagId = hashtagIds.get(tag);
         if (hashtagId == null) {
             JsonNode search = get("/ig_hashtag_search", Map.of("user_id", userId(), "q", tag));
@@ -103,7 +121,7 @@ public class InstagramGraphClient {
         if (token == null) {
             throw new Exception("Not logged in to Instagram");
         }
-        StringBuilder url = new StringBuilder(GRAPH_BASE_URL).append(path).append('?');
+        StringBuilder url = new StringBuilder(graphBaseUrl).append(path).append('?');
         for (Map.Entry<String, String> param : params.entrySet()) {
             url.append(encode(param.getKey())).append('=').append(encode(param.getValue())).append('&');
         }

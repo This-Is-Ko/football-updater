@@ -120,10 +120,10 @@ public class CaptionAgentTest {
     }
 
     @Test
-    public void bundledExamples_threeExamplesLoaded() {
+    public void bundledExamples_fourExamplesLoaded() {
         @SuppressWarnings("unchecked")
         List<String> examples = (List<String>) ReflectionTestUtils.invokeMethod(captionAgent, "loadExamples");
 
-        assertEquals(3, examples.size());
+        assertEquals(4, examples.size());
     }
 }

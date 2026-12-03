@@ -16,13 +16,13 @@ import org.jsoup.select.Elements;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import com.ko.footballupdater.utils.PageFetcher;
+import com.ko.footballupdater.utils.SiteBlockedException;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @Service
@@ -69,13 +69,11 @@ public class ParsingService {
                             } else {
                                 log.atInfo().setMessage(dataSource.getSiteName() + " - Unable to construct stats object").addKeyValue("player", player.getName()).log();
                             }
+                        } catch (SiteBlockedException ex) {
+                            // The site is rate limiting us and PageFetcher has paused it, try the next data source
+                            log.atWarn().setMessage(dataSource.getSiteName() + " - Skipped, " + ex.getMessage()).addKeyValue("player", player.getName()).log();
                         } catch (HttpStatusException ex) {
                             log.atWarn().setMessage(dataSource.getSiteName() + " - Status=" + ex.getStatusCode() + " - Unable to retrieve page at " + fetchUrl).addKeyValue("player", player.getName()).log();
-                            if (ex.getStatusCode() == 429) {
-                                // Sleep for longer
-                                log.atInfo().setMessage("Added wait time of 20 sec").addKeyValue("player", player.getName()).log();
-                                TimeUnit.SECONDS.sleep(20);
-                            }
                             return null;
                         } catch (IOException ex) {
                             log.atWarn().setMessage(dataSource.getSiteName() + " - Unable to retrieve page at " + fetchUrl).setCause(ex).addKeyValue("player", player.getName()).log();

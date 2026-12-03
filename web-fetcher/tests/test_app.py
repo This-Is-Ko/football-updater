@@ -30,8 +30,9 @@ class FakeSession:
 
 
 def upstream(status=200, body=b'{"events": []}', url="https://www.sofascore.com/api/v1/player/1/events/last/0",
-             content_type="application/json"):
-    return SimpleNamespace(status_code=status, content=body, url=url, headers={"content-type": content_type})
+             content_type="application/json", extra_headers=None):
+    headers = {"content-type": content_type, **(extra_headers or {})}
+    return SimpleNamespace(status_code=status, content=body, url=url, headers=headers)
 
 
 @pytest.fixture
@@ -66,6 +67,13 @@ def test_passes_upstream_error_status(client, monkeypatch):
     assert res.status_code == 403
     assert res.headers["x-upstream-status"] == "403"
     assert "x-fetch-error" not in res.headers
+
+
+def test_passes_retry_after(client, monkeypatch):
+    use(monkeypatch, FakeSession(upstream(status=429, body=b"slow down", extra_headers={"retry-after": "120"})))
+    res = client.get("/fetch", params={"url": "https://www.sofascore.com/x"})
+    assert res.status_code == 429
+    assert res.headers["retry-after"] == "120"
 
 
 def test_rejects_host_not_allowed(client, monkeypatch):

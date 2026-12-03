@@ -18,6 +18,7 @@ import com.ko.footballupdater.request.RequestDataSource;
 import com.ko.footballupdater.request.UpdatePlayerRequest;
 import com.ko.footballupdater.responses.UpdatePlayersResponse;
 import com.ko.footballupdater.utils.PostHelper;
+import com.ko.footballupdater.utils.UpdateRunCache;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -58,6 +59,9 @@ public class PlayerService {
 
     @Autowired
     private ImageGeneratorService imageGeneratorService;
+
+    @Autowired
+    private UpdateRunCache runCache;
 
     @Autowired
     private InstagramPostProperies instagramPostProperies;
@@ -163,6 +167,13 @@ public class PlayerService {
     }
 
     public UpdatePlayersResponse updateDataForPlayers(boolean force, List<Player> requestPlayersToUpdate) throws InterruptedException {
+        // One run: pages and Instagram posts shared by several players (same match) are fetched once
+        try (UpdateRunCache.Scope ignored = runCache.open()) {
+            return updateDataForPlayersInRun(force, requestPlayersToUpdate);
+        }
+    }
+
+    private UpdatePlayersResponse updateDataForPlayersInRun(boolean force, List<Player> requestPlayersToUpdate) throws InterruptedException {
         UpdatePlayersResponse response = new UpdatePlayersResponse();
 
         // Find latest match data for each player
