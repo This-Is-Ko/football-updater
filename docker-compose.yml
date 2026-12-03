@@ -1,6 +1,7 @@
 # Football updater prod stack: tunnel + app + MySQL + face sidecar.
 # face-sidecar and web-fetcher always run. The tunnel is off unless COMPOSE_PROFILES=tunnel.
-# Secrets (TUNNEL_TOKEN, DB_PASSWORD, DB_ROOT_PASSWORD, app secrets) live in stack.env only.
+# Stack secrets (TUNNEL_TOKEN, DB_PASSWORD, DB_ROOT_PASSWORD) live in stack.env. App config and secrets live in
+# application-prod.properties in the football-updater-extras repo, mounted read-only at /config (CONFIG_DIR).
 networks:
   custom_network:
     driver: bridge
@@ -34,7 +35,9 @@ services:
     command: --spring.config.additional-location=file:/config/
     volumes:
       - "${HOST_DIR}/footballupdater/data:/data"
-      - "${HOST_DIR}/footballupdater/config:/config"
+      # application-prod.properties comes from a clone of the private football-updater-extras repo
+      # (git pull there to update it, then restart this container)
+      - "${CONFIG_DIR:-/home/ko/services/football-updater-extras/config}:/config:ro"
       - "${HOST_DIR}/footballupdater/output:/output"
     env_file:
       - stack.env
