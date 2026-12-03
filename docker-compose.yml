@@ -43,8 +43,8 @@ services:
       SPRING_DATASOURCE_NAME: db_football_updater
       SPRING_DATASOURCE_USERNAME: fu_app
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
-      # FETCH_PROXY_URL comes from stack.env (not set here: an empty value would override it).
-      # Set it to http://web-fetcher:8002 to fetch Sofascore through the web-fetcher.
+      # Sofascore always goes through the web-fetcher (it returns 403 to Java/curl)
+      FETCH_PROXY_URL: http://web-fetcher:8002
     ports:
       - "8081:8081"                        # LAN access to the dashboard; no tunnel while off public
     depends_on:
@@ -97,7 +97,6 @@ services:
 
   web-fetcher:
     # Fetches Sofascore with a browser TLS fingerprint (curl_cffi); Sofascore returns 403 to Java/curl.
-    # Used when FETCH_PROXY_URL=http://web-fetcher:8002.
     image: kobo67/true-shuffle:web-fetcher
     build: ./web-fetcher
     container_name: web-fetcher

@@ -47,7 +47,7 @@ public class VisionFramer implements Framer {
             return centerFramer.frame(image, targetSize);
         }
         if (!llmProperties.isVisionEnabled()) {
-            log.atInfo().setMessage("Vision is disabled (LLM_VISION_ENABLED=false), centering the photo instead").log();
+            log.atInfo().setMessage("Vision is disabled (llm.visionEnabled=false), centering the photo instead").log();
             return centerFramer.frame(image, targetSize);
         }
         try {
