@@ -56,12 +56,9 @@ public class TiktokApiService extends AbstractAuthClass {
 
     public TiktokApiDto prepareTiktokApiDto() {
         TiktokApiDto tiktokApiDto = new TiktokApiDto();
-        if (isTokenValid()) {
-            tiktokApiDto.setCurrentlyLoggedIn(true);
-        } else {
-            tiktokApiDto.setCurrentlyLoggedIn(false);
-            tiktokApiDto.setLoginUri(generateLoginString());
-        }
+        tiktokApiDto.setCurrentlyLoggedIn(isTokenValid());
+        // Always offer a login link so an existing token can be refreshed
+        tiktokApiDto.setLoginUri(generateLoginString());
         return tiktokApiDto;
     }
 
