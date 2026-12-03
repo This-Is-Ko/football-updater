@@ -17,7 +17,7 @@ The prod config (`application-prod.properties`) is kept outside this repo and th
 folder given by `CONFIG_DIR` read-only at `/config`, and the app loads it from there. To change config, update the
 file in that folder and restart the `footballupdater` container.
 
-An email notification is also sent to the configured email when new posts are generated.
+A Discord webhook message (and optionally an email) is sent when new posts are generated. The Discord message carries a signed, single-use review link for each draft, so it can be approved from a phone.
 
 ### Build
 To build jar use 
@@ -83,6 +83,11 @@ Mailer
     MAILER_TO_NAME
     MAILER_TO_ADDRESS
     MAILER_IS_ATTACH_IMAGES
+
+Discord (off while the URL is blank; when on, review links go to Discord instead of the email)
+
+    DISCORD_IS_ENABLED
+    DISCORD_WEBHOOK_URL
 
 AWS S3 Uploads
 
