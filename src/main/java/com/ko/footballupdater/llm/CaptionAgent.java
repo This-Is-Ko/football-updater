@@ -48,6 +48,9 @@ public class CaptionAgent {
             - Refer to people and teams only with these placeholders: %s. Never write a player, team or club name yourself.
             - Only use numbers that appear in the post's stats or match data. Don't calculate, round differently or estimate.
             - Don't write hashtags, @mentions or links. Hashtags are added automatically after your caption.
+            - Only mention a stat if it stands out: a goal, an assist, saves for a goalkeeper, or an unusually high count.
+              If the only notable thing is a goal or an assist, mention just that. Never pad the caption with small numbers
+              like 1 shot, 1 shot on target, 1 tackle or 1 interception. If no stat stands out, mention none.
             - Keep it to 1-3 short lines, matching the tone, length and emoji use of the examples.
 
             Example captions:

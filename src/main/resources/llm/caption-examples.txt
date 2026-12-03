@@ -5,7 +5,10 @@
 {player} ran the show for {team} against {opponent} 🔥 A goal and an assist for her on the day.
 Swipe for the full stats ➡️
 ---
-Another solid shift from {player} at the back for {team} 🧱 Tackles, interceptions and clearances, she did it all.
+{player} on the scoresheet for {team} vs {opponent} 🎯
+Swipe for the full stats ➡️
+---
+A commanding shift from {player} at the back for {team} 🧱 She kept {opponent} quiet all game.
 Full breakdown in the carousel ➡️
 ---
 {player} pulling the strings in midfield vs {opponent} 🎯 Her passing was on point all game long.
