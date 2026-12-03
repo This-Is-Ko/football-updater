@@ -13,16 +13,9 @@ Previously hosted on an EC2 instance, players/teams to check are stored in RDS M
 Currently self-hosted with docker compose (app, MySQL, face sidecar and web-fetcher).
 
 ### Deploy (docker compose)
-The prod config (`application-prod.properties`) lives in the private `football-updater-extras` repo, not in this
-repo or the image. The stack mounts its `config` folder read-only at `/config`.
-
-One-time setup on the host (the repo is private, so use a GitHub token with read access):
-
-    git clone https://<token>@github.com/This-Is-Ko/football-updater-extras.git ~/services/football-updater-extras
-
-Set `CONFIG_DIR` in the stack env if the clone lives elsewhere (default
-`/home/ko/services/football-updater-extras/config`). To change config, push to extras, then on the host run
-`git -C ~/services/football-updater-extras pull` and restart the `footballupdater` container.
+The prod config (`application-prod.properties`) is kept outside this repo and the image. The stack mounts the
+folder given by `CONFIG_DIR` read-only at `/config`, and the app loads it from there. To change config, update the
+file in that folder and restart the `footballupdater` container.
 
 An email notification is also sent to the configured email when new posts are generated.
 
