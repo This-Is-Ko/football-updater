@@ -23,6 +23,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import org.mockito.Spy;
+import com.ko.footballupdater.utils.UpdateRunCache;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -78,6 +80,9 @@ public class PlayerServiceTest {
 
     @Mock
     private PostDraftService postDraftService;
+
+    @Spy
+    private UpdateRunCache runCache = new UpdateRunCache();
 
     @BeforeEach
     public void setup() {

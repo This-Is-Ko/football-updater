@@ -10,21 +10,19 @@ import com.ko.footballupdater.models.DataSourceType;
 import com.ko.footballupdater.models.Player;
 import com.ko.footballupdater.models.PlayerMatchPerformanceStats;
 import com.ko.footballupdater.services.ParsingService;
-import org.jsoup.Connection;
-import com.ko.footballupdater.configuration.FetchProperties;
 import com.ko.footballupdater.utils.PageFetcher;
-import org.jsoup.Jsoup;
+import com.ko.footballupdater.utils.SiteBlockedException;
+import org.jsoup.HttpStatusException;
 import org.jsoup.nodes.Document;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
-import org.mockito.MockedStatic;
-import org.mockito.Spy;
+import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
@@ -38,7 +36,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 public class ParsingServiceTest {
@@ -60,10 +57,8 @@ public class ParsingServiceTest {
         add(DataSourceSiteName.FBREF);
     }};
 
-    @Spy
-    private PageFetcher pageFetcher = new PageFetcher(new FetchProperties());
-
-    private MockedStatic<Jsoup> jsoupMockedStatic = mockStatic(Jsoup.class);
+    @Mock
+    private PageFetcher pageFetcher;
 
     @BeforeEach
     void setUp() throws IOException {
@@ -71,10 +66,7 @@ public class ParsingServiceTest {
         ReflectionTestUtils.setField(parsingService, "dataSourceParsers", dataSourceParsers);
         ReflectionTestUtils.setField(parsingService, "dataSourcePriority", dataSourcePriority);
 
-        Connection connection = mock(Connection.class);
-        when(Jsoup.connect(anyString())).thenReturn(connection);
-        when(connection.ignoreContentType(anyBoolean())).thenReturn(connection);
-        when(connection.get()).thenReturn(new Document("url"));
+        when(pageFetcher.fetch(anyString())).thenReturn(new Document("url"));
 
         when(fotmobDataSource.parsePlayerMatchData(any(Player.class), any(Document.class), anyString(), anyBoolean())).thenReturn(new PlayerMatchPerformanceStats(DataSourceSiteName.FOTMOB));
         when(fotmobDataSource.getDataSourceSiteName()).thenReturn(DataSourceSiteName.FOTMOB);
@@ -82,11 +74,6 @@ public class ParsingServiceTest {
         when(fbrefDataSource.resolvePlayerDataUrl(anyString())).thenAnswer(invocation -> invocation.getArgument(0));
         when(fbrefDataSource.parsePlayerMatchData(any(Player.class), any(Document.class), anyString(), anyBoolean())).thenReturn(new PlayerMatchPerformanceStats(DataSourceSiteName.FBREF));
         when(fbrefDataSource.getDataSourceSiteName()).thenReturn(DataSourceSiteName.FBREF);
-    }
-
-    @AfterEach
-    void after() {
-        jsoupMockedStatic.close();
     }
 
     @Test
@@ -219,10 +206,7 @@ public class ParsingServiceTest {
 
     @Test
     void testParsePlayerMatchData_ErrorFromJsoupConnect_AllDataSources_Unsuccessful() throws IOException, InterruptedException {
-        Connection newConnection = mock(Connection.class);
-        when(Jsoup.connect(anyString())).thenReturn(newConnection);
-        when(newConnection.ignoreContentType(anyBoolean())).thenReturn(newConnection);
-        when(newConnection.get()).thenThrow(new IOException("error"));
+        when(pageFetcher.fetch(anyString())).thenThrow(new IOException("error"));
 
         Set<DataSource> dataSources = new HashSet<>();
         dataSources.add(new DataSource(DataSourceType.PLAYER, DataSourceSiteName.FBREF, "FBREF url"));
@@ -232,6 +216,32 @@ public class ParsingServiceTest {
         PlayerMatchPerformanceStats result = parsingService.parsePlayerMatchData(testPlayer);
 
         assertNull(result);
+    }
+
+    @Test
+    void testParsePlayerMatchData_PrioritySiteBlocked_FallsBackToNextDataSource() throws Exception {
+        // Priority FOTMOB, FBREF. Fotmob is paused after a 429, so FBREF is used
+        when(pageFetcher.fetch("FOTMOB url")).thenThrow(new SiteBlockedException("fotmob.com", 429, "FOTMOB url", Instant.now().plusSeconds(60)));
+        Set<DataSource> dataSources = new HashSet<>();
+        dataSources.add(new DataSource(DataSourceType.PLAYER, DataSourceSiteName.FBREF, "FBREF url"));
+        dataSources.add(new DataSource(DataSourceType.PLAYER, DataSourceSiteName.FOTMOB, "FOTMOB url"));
+        Player testPlayer = new Player(0, "Test Player Name", null, new Date(), null, dataSources, new CheckedStatus(0, DataSourceSiteName.FBREF));
+
+        PlayerMatchPerformanceStats result = parsingService.parsePlayerMatchData(testPlayer);
+
+        assertNotNull(result);
+        assertEquals(DataSourceSiteName.FBREF, result.getDataSourceSiteName());
+    }
+
+    @Test
+    void testParsePlayerMatchData_OtherHttpError_DoesNotFallBack() throws Exception {
+        when(pageFetcher.fetch("FOTMOB url")).thenThrow(new HttpStatusException("not found", 404, "FOTMOB url"));
+        Set<DataSource> dataSources = new HashSet<>();
+        dataSources.add(new DataSource(DataSourceType.PLAYER, DataSourceSiteName.FBREF, "FBREF url"));
+        dataSources.add(new DataSource(DataSourceType.PLAYER, DataSourceSiteName.FOTMOB, "FOTMOB url"));
+        Player testPlayer = new Player(0, "Test Player Name", null, new Date(), null, dataSources, new CheckedStatus(0, DataSourceSiteName.FBREF));
+
+        assertNull(parsingService.parsePlayerMatchData(testPlayer));
     }
 
 }
