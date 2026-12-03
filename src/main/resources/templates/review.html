@@ -31,7 +31,13 @@
                 <div class="card-body">
                     <p th:if="${post.playerMatchPerformanceStats != null AND post.playerMatchPerformanceStats.match != null}"
                        th:text="${post.playerMatchPerformanceStats.match.homeTeamName + ' vs ' + post.playerMatchPerformanceStats.match.awayTeamName}"></p>
-                    <p><strong>Editor reason:</strong> <span th:text="${post.llmReason}"></span></p>
+                    <p><strong>Editor reason:</strong> <span th:text="${post.llmReasonSummary}"></span></p>
+                    <div th:if="${not #lists.isEmpty(post.photoSearchNoteList)}" class="small text-muted mb-3">
+                        <strong>Photo search:</strong>
+                        <ul class="mb-0">
+                            <li th:each="note : ${post.photoSearchNoteList}" th:text="${note}"></li>
+                        </ul>
+                    </div>
                     <p th:if="${not #lists.isEmpty(post.featuredStats)}"><strong>Featured stats:</strong> <span th:text="${#strings.listJoin(post.featuredStats, ', ')}"></span></p>
                     <div th:if="${post.qaPassed != null AND !post.qaPassed}" class="alert alert-warning" role="alert">
                         <strong>Vision QA warnings</strong> (check before approving):

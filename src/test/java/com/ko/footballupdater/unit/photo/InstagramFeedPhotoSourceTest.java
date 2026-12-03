@@ -127,6 +127,35 @@ public class InstagramFeedPhotoSourceTest {
     }
 
     @Test
+    public void findCandidates_notesPerAccount() throws Exception {
+        when(repository.findByEnabledTrue()).thenReturn(List.of(
+                account("matildas", PhotoPermission.OFFICIAL, null),
+                account("broken", PhotoPermission.OFFICIAL, null),
+                account("otherclub", PhotoPermission.OFFICIAL, 99)));
+        when(graphClient.accountPosts(eq("matildas"), anyInt())).thenReturn(List.of(
+                post("during", "Matchday", MATCH_DAY.plus(Duration.ofHours(20)), 2),
+                post("after", "Training", MATCH_DAY.plus(Duration.ofDays(6)), 1)));
+        when(graphClient.accountPosts(eq("broken"), anyInt())).thenThrow(new RuntimeException("token expired"));
+        List<String> notes = new java.util.ArrayList<>();
+
+        source.findCandidates(player, match, notes);
+
+        assertEquals(List.of(
+                "@matildas: 2 recent posts, 1 from the match window, 2 photos",
+                "@broken: unable to read (token expired)",
+                "1 account(s) skipped, linked to another team"), notes);
+    }
+
+    @Test
+    public void findCandidates_noAccounts_noted() {
+        when(repository.findByEnabledTrue()).thenReturn(List.of());
+        List<String> notes = new java.util.ArrayList<>();
+
+        assertTrue(source.findCandidates(player, match, notes).isEmpty());
+        assertEquals(List.of("No enabled accounts on the Photo Accounts page"), notes);
+    }
+
+    @Test
     public void findCandidates_teamAccountsOnlyForThatTeamsPlayers() throws Exception {
         when(repository.findByEnabledTrue()).thenReturn(List.of(account("otherclub", PhotoPermission.OFFICIAL, 99)));
 

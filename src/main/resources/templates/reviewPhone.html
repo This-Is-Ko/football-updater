@@ -19,7 +19,13 @@
                 <p class="text-muted small mb-2"
                    th:if="${post.playerMatchPerformanceStats != null AND post.playerMatchPerformanceStats.match != null}"
                    th:text="${post.playerMatchPerformanceStats.match.homeTeamName + ' vs ' + post.playerMatchPerformanceStats.match.awayTeamName}"></p>
-                <p class="small" th:if="${post.llmReason}"><strong>Why:</strong> <span th:text="${post.llmReason}"></span></p>
+                <p class="small" th:if="${post.llmReason}"><strong>Why:</strong> <span th:text="${post.llmReasonSummary}"></span></p>
+                <div class="small text-muted" th:if="${not #lists.isEmpty(post.photoSearchNoteList)}">
+                    <strong>Photo search:</strong>
+                    <ul class="mb-1">
+                        <li th:each="note : ${post.photoSearchNoteList}" th:text="${note}"></li>
+                    </ul>
+                </div>
 
                 <div class="phone-review-images mb-3">
                     <img th:each="imageUrl, imageIter : ${post.imagesUrls}" th:src="${imageUrl}" th:alt="'Image ' + ${imageIter.count}">
