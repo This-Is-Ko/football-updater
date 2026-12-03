@@ -11,7 +11,7 @@ import org.springframework.context.annotation.Primary;
 import java.util.Locale;
 
 /**
- * Picks the LlmClient used by the agents from llm.provider (LLM_PROVIDER).
+ * Picks the LlmClient used by the agents from llm.provider.
  */
 @Slf4j
 @Configuration
@@ -33,11 +33,11 @@ public class LlmClientConfig {
             case PROVIDER_ANTHROPIC -> anthropicLlmClient;
             case PROVIDER_OPENAI -> {
                 if (llmProperties.isEnabled() && (llmProperties.getBaseUrl() == null || llmProperties.getBaseUrl().isBlank())) {
-                    throw new IllegalStateException("LLM_PROVIDER=openai needs LLM_BASE_URL, e.g. http://mac-studio.local:8000/v1");
+                    throw new IllegalStateException("llm.provider=openai needs LLM_BASE_URL, e.g. http://mac-studio.local:8000/v1");
                 }
                 yield openAiCompatibleLlmClient;
             }
-            default -> throw new IllegalStateException("Unknown LLM_PROVIDER '" + llmProperties.getProvider() + "', use anthropic or openai");
+            default -> throw new IllegalStateException("Unknown llm.provider '" + llmProperties.getProvider() + "', use anthropic or openai");
         };
     }
 }

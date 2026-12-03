@@ -81,7 +81,6 @@ Mailer
 
 AWS S3 Uploads
 
-    AWS_S3_IS_ENABLED
     AWS_ACCESS_KEY
     AWS_SECRET_KEY
     AWS_S3_OBJECT_KEY_PREFIX - Optional
@@ -102,17 +101,10 @@ Scheduler (Spring cron format `second minute hour day month weekday`, `-` disabl
 
 The player data update can still be triggered manually with `GET /api/player/data/update`.
 
-LLM editor and caption agents (optional). Timeouts, token limits and similar tuning are fixed in application.properties
+LLM editor and caption agents. They are on and use an OpenAI-compatible server (e.g. oMLX on a Mac Studio);
+llm.enabled and llm.provider are fixed in application.properties, as are timeouts and token limits.
+Set llm.enabled=false in a profile to use rule-based highlights and template captions instead.
 
-    LLM_ENABLED - Optional, default false
-    ANTHROPIC_API_KEY - read from the environment by the Anthropic SDK (only for LLM_PROVIDER=anthropic)
-    LLM_MODEL - Optional, default claude-sonnet-5-5
-    LLM_PROVIDER - Optional, default anthropic. openai uses any OpenAI-compatible server instead (see below)
-
-Running the LLM steps on a local OpenAI-compatible server (e.g. oMLX on a Mac Studio)
-
-    LLM_ENABLED=true
-    LLM_PROVIDER=openai
     LLM_BASE_URL=http://mac-studio.local:8000/v1     (include the /v1 path)
     LLM_API_KEY=                                    (only if the server needs one)
     LLM_MODEL=<text model id from /v1/models>
