@@ -67,12 +67,9 @@ public class FacebookApiService extends AbstractAuthClass {
 
     public FacebookApiDto prepareFacebookApiDto() {
         FacebookApiDto facebookApiDto = new FacebookApiDto();
-        if (isTokenValid()) {
-            facebookApiDto.setCurrentlyLoggedIn(true);
-        } else {
-            facebookApiDto.setCurrentlyLoggedIn(false);
-            facebookApiDto.setLoginUri(generateLoginString());
-        }
+        facebookApiDto.setCurrentlyLoggedIn(isTokenValid());
+        // Always offer a login link so an existing token can be refreshed
+        facebookApiDto.setLoginUri(generateLoginString());
         return facebookApiDto;
     }
 

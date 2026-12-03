@@ -13,7 +13,7 @@
             </div>
             <div class="d-flex flex-row justify-content-between">
                 <a th:if="${facebookStatus != null AND facebookStatus.currentlyLoggedIn == false AND facebookStatus.loginUri != null}" class="btn btn-primary btn-sm action-button" th:href="${facebookStatus.loginUri}">Login to Facebook</a>
-                <a th:if="${facebookStatus != null AND facebookStatus.currentlyLoggedIn == true}" class="btn btn-success btn-sm action-button disabled">Facebook Logged In</a>
+                <a th:if="${facebookStatus != null AND facebookStatus.currentlyLoggedIn == true}" class="btn btn-success btn-sm action-button" th:href="${facebookStatus.loginUri}">Refresh Facebook token</a>
             </div>
             <br>
             <div th:if="${#lists.isEmpty(drafts)}">
