@@ -166,9 +166,33 @@ Standout photo pipeline
     PHOTO_DOWNLOAD_TIMEOUT_SECONDS - Optional, default 10
 
 On the review page, "Use photo URL" downloads an http/https image (size limit, timeout, no private addresses), frames
-it, regenerates the standout image, re-runs QA and stores the photo URL and licence on the post. No automatic photo
-source exists yet, so automatic photos are never used. Create the new columns with
-`src/main/resources/database/photo_pipeline.sql`.
+it, regenerates the standout image, re-runs QA and stores the photo URL and licence on the post. Create the new columns
+with `src/main/resources/database/photo_pipeline.sql`.
+
+Instagram photo source (PHOTO_SOURCES=INSTAGRAM_FEED,MANUAL_URL)
+
+    PHOTO_INSTAGRAM_HASHTAGS - Optional, comma separated, without #. Searched for fan photos (always ask first).
+                               Instagram allows 30 unique hashtags per 7 days
+    PHOTO_INSTAGRAM_WINDOW_DAYS - Optional, default 3. Days after the match that posts count as match photos
+    PHOTO_INSTAGRAM_POSTS_PER_ACCOUNT - Optional, default 25
+    PHOTO_INSTAGRAM_MAX_CANDIDATES - Optional, default 30. Each candidate is downloaded and face matched
+    PHOTO_INSTAGRAM_PREFER_LATER_SLIDES - Optional, default true. Try carousel slides 2+ before the cover photo
+
+Add the accounts to read on the Photo Accounts page. Each has a permission level:
+
+- OFFICIAL (clubs, leagues, national team) and GRANTED (photographers or fans who gave blanket permission) are used
+  automatically. Approving adds "📸 @account" to the caption if it isn't there.
+- ASK_FIRST: the draft shows a ready-to-send message and a link to DM the owner, and can't be approved until
+  "Permission given" is pressed. Ticking "happy for us to use any of their photos" makes the account GRANTED.
+
+An account with a team is only read for that team's players. Candidates are tried in this order: accounts that don't
+need asking, posts whose caption names the player, later carousel slides before covers, newest first. The source
+needs PHOTO_MATCHER=FACE_SIDECAR, since NOOP never accepts automatic photos. It reads other accounts through
+Instagram Business Discovery with the app's login, so FACEBOOK_API_SCOPE needs `instagram_basic`,
+`instagram_manage_insights` and `pages_read_engagement` (log in again after changing it). Only public Business and
+Creator accounts can be read: a personal account returns "Invalid user id". Hashtag
+search also needs the Instagram Public Content Access feature. Create the table and columns with
+`src/main/resources/database/photo_source_accounts.sql`.
 
 Face matching (PHOTO_MATCHER=FACE_SIDECAR)
 

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+    <head th:insert="~{fragments/head.html :: head (title='Football Updater | Photo Accounts')}">
+    </head>
+    <body>
+        <div class="container">
+            <div th:replace="~{fragments/header.html :: header}"></div>
+            <br>
+            <h2>Photo Accounts</h2>
+            <p>Instagram accounts checked for match photos by the INSTAGRAM_FEED photo source. Only business and creator
+                accounts can be read. An account with a team is only checked for that team's players.</p>
+            <ul>
+                <li><strong>OFFICIAL</strong>: clubs, leagues, national team. Used automatically, credited in the caption.</li>
+                <li><strong>GRANTED</strong>: photographers or fans who gave blanket permission. Used automatically, credited.</li>
+                <li><strong>ASK_FIRST</strong>: the draft shows a message to send the owner and can't be approved until you mark permission as given.</li>
+            </ul>
+            <div th:unless="${sourceEnabled}" class="alert alert-warning">INSTAGRAM_FEED isn't in PHOTO_SOURCES, so these accounts aren't checked yet.</div>
+            <p th:if="${not #lists.isEmpty(hashtags)}" class="text-muted"
+               th:text="${'Hashtags searched for fan photos (always ASK_FIRST): #' + #strings.listJoin(hashtags, ', #')}"></p>
+            <div th:if="${message}" th:classappend="${messageType == 'success' ? 'success-message' : 'error-message'}">
+                <p th:text="${message}"></p>
+            </div>
+
+            <form method="post" th:action="@{/photo-accounts}" class="d-flex flex-row flex-wrap align-items-end mb-4">
+                <div class="me-2 mb-2">
+                    <label for="username">Username</label>
+                    <input id="username" name="username" type="text" required maxlength="100" placeholder="@matildas" class="form-control">
+                </div>
+                <div class="me-2 mb-2">
+                    <label for="permission">Permission</label>
+                    <select id="permission" name="permission" class="form-select">
+                        <option th:each="p : ${permissions}" th:value="${p}" th:text="${p}"></option>
+                    </select>
+                </div>
+                <div class="me-2 mb-2">
+                    <label for="teamId">Team</label>
+                    <select id="teamId" name="teamId" class="form-select">
+                        <option value="">All players</option>
+                        <option th:each="team : ${teams}" th:value="${team.id}" th:text="${team.name}"></option>
+                    </select>
+                </div>
+                <div class="me-2 mb-2">
+                    <label for="note">Note</label>
+                    <input id="note" name="note" type="text" maxlength="500" class="form-control">
+                </div>
+                <button class="btn btn-primary mb-2" type="submit">Add account</button>
+            </form>
+
+            <p th:if="${#lists.isEmpty(accounts)}">No accounts yet.</p>
+            <div class="table-responsive" th:unless="${#lists.isEmpty(accounts)}">
+                <table class="table table-bordered">
+                    <thead>
+                        <tr>
+                            <th>Account</th>
+                            <th>Team</th>
+                            <th>Note</th>
+                            <th>Permission / enabled</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr th:each="account : ${accounts}" th:classappend="${account.enabled ? '' : 'text-muted'}">
+                            <td><a th:href="${'https://www.instagram.com/' + account.username + '/'}" th:text="${'@' + account.username}" target="_blank" rel="noopener noreferrer"></a></td>
+                            <td th:text="${account.teamId != null ? teamNames.get(account.teamId) : 'All players'}"></td>
+                            <td th:text="${account.note}"></td>
+                            <td>
+                                <form method="post" th:action="@{/photo-accounts/{id}(id=${account.id})}" class="d-flex flex-row align-items-center">
+                                    <select name="permission" class="form-select form-select-sm me-2" style="max-width:140px">
+                                        <option th:each="p : ${permissions}" th:value="${p}" th:text="${p}" th:selected="${p == account.permission}"></option>
+                                    </select>
+                                    <input type="checkbox" name="enabled" value="true" class="form-check-input me-2" th:checked="${account.enabled}" title="Enabled">
+                                    <button class="btn btn-secondary btn-sm" type="submit">Save</button>
+                                </form>
+                            </td>
+                            <td>
+                                <form method="post" th:action="@{/photo-accounts/{id}/delete(id=${account.id})}">
+                                    <button class="btn btn-danger btn-sm" type="submit">Remove</button>
+                                </form>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </body>
+</html>

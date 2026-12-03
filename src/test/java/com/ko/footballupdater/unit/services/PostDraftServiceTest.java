@@ -218,6 +218,24 @@ public class PostDraftServiceTest {
     }
 
     @Test
+    public void processNewPosts_askFirstInstagramPhoto_needsPermission() throws Exception {
+        givenDecisions(new ValidatedEditorDecision(1, true, EditorPostType.STANDOUT, List.of("goals"), "Two goals", true));
+        BufferedImage photo = new BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB);
+        when(photoPipelineService.findAutomaticPhoto(post1)).thenReturn(Optional.of(new PhotoPipelineService.SelectedPhoto(
+                new PhotoCandidate("https://cdn.example/p.jpg", "INSTAGRAM_FEED", "\uD83D\uDCF8 @fanphotos", null, null,
+                        com.ko.footballupdater.models.PhotoPermission.ASK_FIRST, "https://www.instagram.com/p/x/", "fanphotos"),
+                photo, new ImageGenParams(), MatchResult.pass(0.9, "match"))));
+        when(captionAgent.generateCaption(any(), anyList(), anyString(), any())).thenReturn(new CaptionAgent.CaptionResult("c", CaptionSource.TEMPLATE));
+
+        postDraftService.processNewPosts(List.of(post1));
+
+        assertEquals(com.ko.footballupdater.models.PhotoPermissionStatus.PENDING, post1.getPhotoPermissionStatus());
+        assertEquals("fanphotos", post1.getPhotoAccount());
+        assertEquals("https://www.instagram.com/p/x/", post1.getPhotoPageUrl());
+        assertTrue(post1.getPhotoPermissionMessage().contains("@fanphotos"));
+    }
+
+    @Test
     public void processNewPosts_llmDisabled_noCaptionCallsTemplateKept() throws Exception {
         when(llmClient.isEnabled()).thenReturn(false);
         givenDecisions(new ValidatedEditorDecision(1, true, EditorPostType.ALL_STAT, List.of(), "Rule-based: no standout stats", false));

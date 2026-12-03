@@ -18,7 +18,7 @@ import java.util.List;
 public class PhotoProperties {
 
     /**
-     * Photo sources in priority order, e.g. NONE or MANUAL_URL.
+     * Photo sources in priority order, e.g. NONE, MANUAL_URL or INSTAGRAM_FEED.
      */
     private List<String> sources = new ArrayList<>(List.of("NONE"));
 
@@ -45,4 +45,42 @@ public class PhotoProperties {
      * Allow fetching from loopback, private and link-local addresses. Only for tests.
      */
     private boolean allowPrivateAddresses = false;
+
+    private Instagram instagram = new Instagram();
+
+    /**
+     * INSTAGRAM_FEED source settings. The accounts themselves are managed on the Photo Accounts page.
+     */
+    @Getter
+    @Setter
+    public static class Instagram {
+
+        /**
+         * Hashtags to search for fan photos, without the #. Instagram allows 30 unique hashtags per 7 days.
+         * Photos found this way are always ASK_FIRST.
+         */
+        private List<String> hashtags = new ArrayList<>();
+
+        /**
+         * Days after the match date that posts are still considered from the match.
+         */
+        private int windowDays = 3;
+
+        /**
+         * Recent posts read per account.
+         */
+        private int postsPerAccount = 25;
+
+        /**
+         * Most candidates handed to the matcher per post, since each one is downloaded and face matched.
+         */
+        private int maxCandidates = 30;
+
+        /**
+         * Try carousel slides 2 onwards before the cover photo, which more people have already seen.
+         */
+        private boolean preferLaterSlides = true;
+
+        private int timeoutSeconds = 15;
+    }
 }

@@ -162,6 +162,25 @@ public class Post {
     private String photoLicence;
 
     /**
+     * Instagram username of the photo owner, credited in the caption when the post is approved.
+     */
+    @Column(name = "photo_account", length = 64)
+    private String photoAccount;
+
+    /**
+     * Page the photo was found on, like the Instagram post, for the reviewer.
+     */
+    @Column(name = "photo_page_url", columnDefinition = "TEXT")
+    private String photoPageUrl;
+
+    /**
+     * PENDING while the photo owner still has to be asked, which blocks approval.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "photo_permission_status", length = 16)
+    private PhotoPermissionStatus photoPermissionStatus;
+
+    /**
      * How sure the player matcher was that the photo shows the player, 0 to 1.
      */
     @Column(name = "photo_match_confidence")
@@ -217,6 +236,27 @@ public class Post {
         }
         // The converter turns an empty column into a single empty string
         return featuredStats.stream().filter(stat -> stat != null && !stat.isBlank()).toList();
+    }
+
+    /**
+     * True while the photo owner still has to be asked, which blocks approval.
+     */
+    public boolean isPhotoPermissionPending() {
+        return PhotoPermissionStatus.PENDING.equals(photoPermissionStatus);
+    }
+
+    /**
+     * A message for the reviewer to send the photo owner asking to use the photo.
+     */
+    public String getPhotoPermissionMessage() {
+        String greeting = photoAccount != null ? "Hi @" + photoAccount + "!" : "Hi!";
+        String subject = player != null ? "your photo of " + player.getName() : "your photo";
+        Match match = playerMatchPerformanceStats != null ? playerMatchPerformanceStats.getMatch() : null;
+        String from = match != null && match.getHomeTeamName() != null && match.getAwayTeamName() != null
+                ? " from " + match.getHomeTeamName() + " vs " + match.getAwayTeamName() : "";
+        String credit = photoAccount != null ? "We'll credit you as \uD83D\uDCF8 @" + photoAccount + "." : "We'll credit you in the caption.";
+        return greeting + " We love " + subject + from + ". Would you be happy for us to use it in a post on our page? "
+                + credit + " Thank you!";
     }
 
     /**

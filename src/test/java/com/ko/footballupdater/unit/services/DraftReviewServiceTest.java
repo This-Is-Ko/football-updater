@@ -65,6 +65,9 @@ public class DraftReviewServiceTest {
     @Mock
     private ImageGeneratorProperties imageGeneratorProperties;
 
+    @Mock
+    private com.ko.footballupdater.services.PhotoSourceAccountService photoSourceAccountService;
+
     private Post post;
 
     @BeforeEach
@@ -134,6 +137,45 @@ public class DraftReviewServiceTest {
         // A later retry isn't blocked by the in-progress guard
         assertThrows(Exception.class, () -> draftReviewService.approve(7, "c"));
         verify(postService, org.mockito.Mockito.times(2)).uploadPost(any());
+    }
+
+    @Test
+    public void approve_photoPermissionPending_throwsWithoutUploading() throws Exception {
+        post.setPhotoAccount("fanphotos");
+        post.setPhotoPermissionStatus(com.ko.footballupdater.models.PhotoPermissionStatus.PENDING);
+
+        assertThrows(IllegalStateException.class, () -> draftReviewService.approve(7, "c"));
+        verify(postService, never()).uploadPost(any());
+    }
+
+    @Test
+    public void approve_instagramPhoto_addsCreditOnce() throws Exception {
+        post.setPhotoAccount("matildas");
+
+        draftReviewService.approve(7, "Great game\n");
+
+        ArgumentCaptor<UploadPostDto> captor = ArgumentCaptor.forClass(UploadPostDto.class);
+        verify(postService).uploadPost(captor.capture());
+        assertEquals("Great game\n\n\uD83D\uDCF8 @matildas", captor.getValue().getCaption());
+        assertEquals("Thanks @Matildas", DraftReviewService.withPhotoCredit("Thanks @Matildas", post));
+    }
+
+    @Test
+    public void grantPhotoPermission_setsOwnerAndStatus_andCanAllowAlways() {
+        post.setPhotoPermissionStatus(com.ko.footballupdater.models.PhotoPermissionStatus.PENDING);
+
+        draftReviewService.grantPhotoPermission(7, "@SomeFan", true);
+
+        assertEquals(com.ko.footballupdater.models.PhotoPermissionStatus.GRANTED, post.getPhotoPermissionStatus());
+        assertEquals("somefan", post.getPhotoAccount());
+        assertEquals("\uD83D\uDCF8 @somefan", post.getPhotoLicence());
+        verify(postRepository).save(post);
+        verify(photoSourceAccountService).allowAlways("somefan");
+    }
+
+    @Test
+    public void grantPhotoPermission_notNeeded_throws() {
+        assertThrows(IllegalStateException.class, () -> draftReviewService.grantPhotoPermission(7, "@x", false));
     }
 
     private PhotoPipelineService.SelectedPhoto manualPhoto() {

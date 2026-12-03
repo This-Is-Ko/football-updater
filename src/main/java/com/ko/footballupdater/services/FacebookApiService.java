@@ -65,6 +65,20 @@ public class FacebookApiService extends AbstractAuthClass {
         return LONG_LIVED_TOKEN_DEFAULT_LIFETIME_SECONDS;
     }
 
+    /**
+     * @return the Instagram access token, or null when logged out or expired
+     */
+    public String currentAccessToken() {
+        return isTokenValid() ? accessToken : null;
+    }
+
+    /**
+     * @return the id of the Instagram professional account the app posts as
+     */
+    public String instagramUserId() {
+        return facebookApiProperties.getInstagram() != null ? facebookApiProperties.getInstagram().getUserId() : null;
+    }
+
     public FacebookApiDto prepareFacebookApiDto() {
         FacebookApiDto facebookApiDto = new FacebookApiDto();
         facebookApiDto.setCurrentlyLoggedIn(isTokenValid());

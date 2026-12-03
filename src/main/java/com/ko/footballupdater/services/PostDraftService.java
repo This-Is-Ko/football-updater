@@ -14,6 +14,8 @@ import com.ko.footballupdater.llm.models.ValidatedEditorDecision;
 import com.ko.footballupdater.llm.models.ValidatedSummaryGroup;
 import com.ko.footballupdater.models.CaptionSource;
 import com.ko.footballupdater.models.DraftStatus;
+import com.ko.footballupdater.models.PhotoPermission;
+import com.ko.footballupdater.models.PhotoPermissionStatus;
 import com.ko.footballupdater.models.Post;
 import com.ko.footballupdater.models.PostType;
 import com.ko.footballupdater.models.form.StatisticEntryGenerateDto;
@@ -253,6 +255,10 @@ public class PostDraftService {
         post.setPhotoSourceUrl(truncate(photo.candidate().url(), 2000));
         post.setPhotoSourceName(photo.candidate().sourceName());
         post.setPhotoLicence(photo.candidate().licence() != null ? truncate(photo.candidate().licence(), 500) : null);
+        post.setPhotoAccount(photo.candidate().account() != null ? truncate(photo.candidate().account(), 64) : null);
+        post.setPhotoPageUrl(photo.candidate().pageUrl() != null ? truncate(photo.candidate().pageUrl(), 2000) : null);
+        // Photos from ASK_FIRST accounts or hashtags block approval until the owner says yes
+        post.setPhotoPermissionStatus(PhotoPermission.ASK_FIRST.equals(photo.candidate().permission()) ? PhotoPermissionStatus.PENDING : null);
         applyMatchResult(post, photo.matchResult());
     }
 
