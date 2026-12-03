@@ -58,6 +58,11 @@ public class InstagramFeedPhotoSource implements PhotoSource {
 
     @Override
     public List<PhotoCandidate> findCandidates(Player player, Match match) {
+        return findCandidates(player, match, new ArrayList<>());
+    }
+
+    @Override
+    public List<PhotoCandidate> findCandidates(Player player, Match match, List<String> notes) {
         PhotoProperties.Instagram settings = photoProperties.getInstagram();
         Instant[] window = window(match, settings.getWindowDays());
         Set<String> names = playerNames(player);
@@ -65,16 +70,27 @@ public class InstagramFeedPhotoSource implements PhotoSource {
 
         List<Ranked> ranked = new ArrayList<>();
         Set<String> seenUrls = new HashSet<>();
-        for (PhotoSourceAccount account : accountRepository.findByEnabledTrue()) {
+        List<PhotoSourceAccount> accounts = accountRepository.findByEnabledTrue();
+        int otherTeamAccounts = 0;
+        for (PhotoSourceAccount account : accounts) {
             if (account.getTeamId() != null && !account.getTeamId().equals(teamId)) {
+                otherTeamAccounts++;
                 continue;
             }
             try {
                 List<InstagramGraphClient.IgPost> posts = graphClient.accountPosts(account.getUsername(), settings.getPostsPerAccount());
-                addPosts(ranked, seenUrls, posts, account.getPermission(), account.getUsername(), window, names);
+                int[] added = addPosts(ranked, seenUrls, posts, account.getPermission(), account.getUsername(), window, names);
+                notes.add("@" + account.getUsername() + ": " + posts.size() + " recent posts, " + added[0] + " from the match window, "
+                        + added[1] + " photos");
             } catch (Exception ex) {
                 log.atWarn().setMessage("Unable to read Instagram account @" + account.getUsername() + ": " + ex.getMessage()).log();
+                notes.add("@" + account.getUsername() + ": unable to read (" + ex.getMessage() + ")");
             }
+        }
+        if (accounts.isEmpty()) {
+            notes.add("No enabled accounts on the Photo Accounts page");
+        } else if (otherTeamAccounts > 0) {
+            notes.add(otherTeamAccounts + " account(s) skipped, linked to another team");
         }
         for (String hashtag : settings.getHashtags()) {
             if (hashtag == null || hashtag.isBlank()) {
@@ -83,11 +99,15 @@ public class InstagramFeedPhotoSource implements PhotoSource {
             try {
                 List<InstagramGraphClient.IgPost> posts = graphClient.hashtagPosts(hashtag, 50);
                 // The owner isn't returned for hashtag posts, so the reviewer finds them from the post link
-                addPosts(ranked, seenUrls, posts, PhotoPermission.ASK_FIRST, null, window, names);
+                int[] added = addPosts(ranked, seenUrls, posts, PhotoPermission.ASK_FIRST, null, window, names);
+                notes.add("#" + hashtag.trim() + ": " + posts.size() + " recent posts, " + added[0] + " from the match window, "
+                        + added[1] + " photos");
             } catch (Exception ex) {
                 log.atWarn().setMessage("Unable to read Instagram hashtag #" + hashtag.trim() + ": " + ex.getMessage()).log();
+                notes.add("#" + hashtag.trim() + ": unable to read (" + ex.getMessage() + ")");
             }
         }
+        log.atInfo().setMessage(NAME + ": " + ranked.size() + " photos for " + player.getName() + " (" + String.join("; ", notes) + ")").log();
 
         boolean preferLaterSlides = settings.isPreferLaterSlides();
         Comparator<Ranked> order = Comparator.comparingInt(Ranked::permissionRank)
@@ -100,25 +120,33 @@ public class InstagramFeedPhotoSource implements PhotoSource {
                 .toList();
     }
 
-    private void addPosts(List<Ranked> ranked, Set<String> seenUrls, List<InstagramGraphClient.IgPost> posts,
-                          PhotoPermission permission, String username, Instant[] window, Set<String> names) {
+    /**
+     * @return posts in the match window and photos added
+     */
+    private int[] addPosts(List<Ranked> ranked, Set<String> seenUrls, List<InstagramGraphClient.IgPost> posts,
+                           PhotoPermission permission, String username, Instant[] window, Set<String> names) {
         PhotoPermission effective = permission != null ? permission : PhotoPermission.ASK_FIRST;
         int permissionRank = effective == PhotoPermission.ASK_FIRST ? 1 : 0;
+        int inWindow = 0;
+        int photos = 0;
         for (InstagramGraphClient.IgPost post : posts) {
             if (post.timestamp() == null || post.timestamp().toInstant().isBefore(window[0]) || post.timestamp().toInstant().isAfter(window[1])) {
                 continue;
             }
+            inWindow++;
             boolean mentions = mentionsPlayer(post.caption(), names);
             for (InstagramGraphClient.IgImage image : post.images()) {
                 if (!seenUrls.add(image.mediaUrl())) {
                     continue;
                 }
+                photos++;
                 String credit = username != null ? "\uD83D\uDCF8 @" + username : null;
                 PhotoCandidate candidate = new PhotoCandidate(image.mediaUrl(), NAME, credit, post.caption(), post.timestamp(),
                         effective, post.permalink(), username);
                 ranked.add(new Ranked(candidate, permissionRank, mentions, image.index() == 0));
             }
         }
+        return new int[]{inWindow, photos};
     }
 
     /**

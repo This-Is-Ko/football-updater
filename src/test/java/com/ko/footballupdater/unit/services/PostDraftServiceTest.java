@@ -95,7 +95,8 @@ public class PostDraftServiceTest {
         when(captionAgent.loadKnownNames()).thenReturn(Set.of("Jamie Rivers"));
         when(postHelper.generateCaptionHashtagSuffix(any(), any())).thenReturn("\n\n#tags");
         when(postRepository.findByPostedStatusOrderByDateGeneratedDesc(eq(false), any())).thenReturn(List.of());
-        when(photoPipelineService.findAutomaticPhoto(any())).thenReturn(Optional.empty());
+        when(photoPipelineService.searchAutomaticPhoto(any())).thenReturn(
+                PhotoPipelineService.AutomaticPhotoSearch.none("No automatic photo sources configured (PHOTO_SOURCES=NONE)"));
         post1 = LlmTestData.post(1, "Jamie Rivers");
         post1.setImagesFileNames(new ArrayList<>(List.of("stats1.jpg")));
         post2 = LlmTestData.post(2, "Casey Moor");
@@ -116,12 +117,13 @@ public class PostDraftServiceTest {
                 new ValidatedEditorDecision(2, true, EditorPostType.ALL_STAT, List.of(), "Solid", true));
         when(captionAgent.generateCaption(eq(post1), anyList(), anyString(), any())).thenReturn(new CaptionAgent.CaptionResult("llm caption", CaptionSource.LLM));
         when(captionAgent.generateCaption(eq(post2), anyList(), anyString(), any())).thenReturn(new CaptionAgent.CaptionResult("template caption", CaptionSource.TEMPLATE));
+        when(imageGeneratorService.loadPlayerStandoutBaseImage(post1)).thenReturn(new BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB));
 
         postDraftService.processNewPosts(List.of(post1, post2));
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<StatisticEntryGenerateDto>> statsCaptor = ArgumentCaptor.forClass(List.class);
-        verify(imageGeneratorService).generateStandoutStatsImage(eq(post1), statsCaptor.capture(), isNull(), eq(true));
+        verify(imageGeneratorService).generateStandoutStatsImage(eq(post1), statsCaptor.capture(), isNull(), eq(false));
         assertEquals("goals", statsCaptor.getValue().get(0).getName());
         assertEquals("2", statsCaptor.getValue().get(0).getValue());
         // Singular label when the value is 1
@@ -135,7 +137,8 @@ public class PostDraftServiceTest {
         assertEquals("llm caption", post1.getCaption());
         assertEquals(CaptionSource.LLM, post1.getCaptionSource());
         assertEquals(List.of("goals", "assists"), post1.getFeaturedStats());
-        assertEquals("Two goals", post1.getLlmReason());
+        assertEquals("Two goals (standout image uses the player standout base image)", post1.getLlmReasonSummary());
+        assertEquals(List.of("No automatic photo sources configured (PHOTO_SOURCES=NONE)"), post1.getPhotoSearchNoteList());
 
         assertEquals(PostType.ALL_STAT_POST, post2.getPostType());
         assertEquals(CaptionSource.TEMPLATE, post2.getCaptionSource());
@@ -159,7 +162,8 @@ public class PostDraftServiceTest {
     @Test
     public void processNewPosts_standoutImageFails_keepsAllStatTypeAndNotesReason() throws Exception {
         givenDecisions(new ValidatedEditorDecision(1, true, EditorPostType.STANDOUT, List.of("goals"), "Two goals", true));
-        doThrow(new Exception("missing base images")).when(imageGeneratorService).generateStandoutStatsImage(any(), anyList(), any(), eq(true));
+        when(imageGeneratorService.loadPlayerStandoutBaseImage(post1)).thenReturn(new BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB));
+        doThrow(new Exception("unreadable base image")).when(imageGeneratorService).generateStandoutStatsImage(any(), anyList(), any(), eq(false));
         when(captionAgent.generateCaption(any(), anyList(), anyString(), any())).thenReturn(new CaptionAgent.CaptionResult("template caption", CaptionSource.TEMPLATE));
 
         postDraftService.processNewPosts(List.of(post1));
@@ -171,16 +175,24 @@ public class PostDraftServiceTest {
     }
 
     @Test
-    public void processNewPosts_playerStandoutBaseMissing_genericBaseUsedAndNoted() throws Exception {
+    public void processNewPosts_noPhotoAndNoPlayerStandoutBase_standoutSkippedWithPhotoSearchNotes() throws Exception {
         givenDecisions(new ValidatedEditorDecision(1, true, EditorPostType.STANDOUT, List.of("goals"), "Two goals", true));
-        when(imageGeneratorService.generateStandoutStatsImage(eq(post1), anyList(), isNull(), eq(true))).thenReturn(true);
+        when(photoPipelineService.searchAutomaticPhoto(post1)).thenReturn(new PhotoPipelineService.AutomaticPhotoSearch(Optional.empty(),
+                List.of("INSTAGRAM_FEED @matildas: 25 recent posts, 0 from the match window, 0 photos", "INSTAGRAM_FEED: 0 candidate photos")));
+        when(imageGeneratorService.loadPlayerStandoutBaseImage(post1)).thenThrow(new java.io.IOException("Can't read input file!"));
         when(captionAgent.generateCaption(any(), anyList(), anyString(), any())).thenReturn(new CaptionAgent.CaptionResult("c", CaptionSource.TEMPLATE));
 
         postDraftService.processNewPosts(List.of(post1));
 
-        assertEquals(PostType.STANDOUT_STATS_POST, post1.getPostType());
-        assertTrue(post1.getLlmReason().contains("generic base image"));
-        verify(amazonS3Service).uploadToS3(post1, true);
+        // No blank standout image on the generic stat template: the post stays an all-stat post with its stat images
+        verify(imageGeneratorService, never()).generateStandoutStatsImage(any(), anyList(), any(), anyBoolean());
+        verify(amazonS3Service, never()).uploadToS3(any(), any());
+        assertEquals(PostType.ALL_STAT_POST, post1.getPostType());
+        assertEquals(List.of("stats1.jpg"), post1.getImagesFileNames());
+        assertEquals(DraftStatus.PENDING_REVIEW, post1.getDraftStatus());
+        assertTrue(post1.getLlmReasonSummary().contains("standout image skipped: no photo found"));
+        assertEquals(List.of("INSTAGRAM_FEED @matildas: 25 recent posts, 0 from the match window, 0 photos", "INSTAGRAM_FEED: 0 candidate photos"),
+                post1.getPhotoSearchNoteList());
     }
 
     @Test
@@ -201,9 +213,9 @@ public class PostDraftServiceTest {
         givenDecisions(new ValidatedEditorDecision(1, true, EditorPostType.STANDOUT, List.of("goals"), "Two goals", true));
         BufferedImage photo = new BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB);
         ImageGenParams params = new ImageGenParams();
-        when(photoPipelineService.findAutomaticPhoto(post1)).thenReturn(Optional.of(new PhotoPipelineService.SelectedPhoto(
+        when(photoPipelineService.searchAutomaticPhoto(post1)).thenReturn(new PhotoPipelineService.AutomaticPhotoSearch(Optional.of(new PhotoPipelineService.SelectedPhoto(
                 new PhotoCandidate("https://photos.example/p.jpg", "SOME_SOURCE", "CC BY 4.0", null, null), photo, params,
-                MatchResult.pass(0.9, "match"))));
+                MatchResult.pass(0.9, "match"))), List.of("SOME_SOURCE: 1 candidate photos")));
         when(captionAgent.generateCaption(any(), anyList(), anyString(), any())).thenReturn(new CaptionAgent.CaptionResult("c", CaptionSource.TEMPLATE));
 
         postDraftService.processNewPosts(List.of(post1));
@@ -215,16 +227,18 @@ public class PostDraftServiceTest {
         assertEquals("SOME_SOURCE", post1.getPhotoSourceName());
         assertEquals("CC BY 4.0", post1.getPhotoLicence());
         assertTrue(post1.getLlmReason().contains("uses a photo from SOME_SOURCE"));
+        // Notes are only shown when no photo was used
+        assertTrue(post1.getPhotoSearchNoteList().isEmpty());
     }
 
     @Test
     public void processNewPosts_askFirstInstagramPhoto_needsPermission() throws Exception {
         givenDecisions(new ValidatedEditorDecision(1, true, EditorPostType.STANDOUT, List.of("goals"), "Two goals", true));
         BufferedImage photo = new BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB);
-        when(photoPipelineService.findAutomaticPhoto(post1)).thenReturn(Optional.of(new PhotoPipelineService.SelectedPhoto(
+        when(photoPipelineService.searchAutomaticPhoto(post1)).thenReturn(new PhotoPipelineService.AutomaticPhotoSearch(Optional.of(new PhotoPipelineService.SelectedPhoto(
                 new PhotoCandidate("https://cdn.example/p.jpg", "INSTAGRAM_FEED", "\uD83D\uDCF8 @fanphotos", null, null,
                         com.ko.footballupdater.models.PhotoPermission.ASK_FIRST, "https://www.instagram.com/p/x/", "fanphotos"),
-                photo, new ImageGenParams(), MatchResult.pass(0.9, "match"))));
+                photo, new ImageGenParams(), MatchResult.pass(0.9, "match"))), List.of()));
         when(captionAgent.generateCaption(any(), anyList(), anyString(), any())).thenReturn(new CaptionAgent.CaptionResult("c", CaptionSource.TEMPLATE));
 
         postDraftService.processNewPosts(List.of(post1));

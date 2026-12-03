@@ -102,6 +102,36 @@ public class VisionQaServiceTest {
     }
 
     @Test
+    public void review_longDetail_keptWhole() {
+        // A 2–3 sentence explanation, longer than the old 300-character cap
+        String detail = "The match date is 2026/12/02. ".repeat(14).trim();
+        llmClient.thenReturn(new QaVerdict(false, List.of(new QaIssue(QaIssueType.OTHER, detail))));
+
+        visionQaService.review(post);
+
+        assertEquals(detail, post.getQaIssueList().get(0).detail());
+    }
+
+    @Test
+    public void review_veryLongDetails_cutAtWordAndFitColumn() {
+        String detail = "word ".repeat(400).trim();
+        List<QaIssue> manyIssues = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            manyIssues.add(new QaIssue(QaIssueType.OTHER, detail));
+        }
+        llmClient.thenReturn(new QaVerdict(false, manyIssues));
+
+        visionQaService.review(post);
+
+        assertTrue(post.getQaIssues().length() <= 4000);
+        List<QaIssue> issues = post.getQaIssueList();
+        assertEquals(10, issues.size());
+        for (QaIssue issue : issues) {
+            assertTrue(issue.detail().endsWith("word…"), issue.detail());
+        }
+    }
+
+    @Test
     public void review_noIssues_passed() {
         llmClient.thenReturn(new QaVerdict(true, List.of()));
 

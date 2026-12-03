@@ -164,6 +164,46 @@ public class PhotoPipelineServiceTest {
     }
 
     @Test
+    public void searchAutomaticPhoto_defaults_notesNoSourcesConfigured() throws Exception {
+        PhotoPipelineService.AutomaticPhotoSearch search = service.searchAutomaticPhoto(post);
+
+        assertTrue(search.photo().isEmpty());
+        assertEquals(List.of("No automatic photo sources configured (PHOTO_SOURCES=NONE)"), search.notes());
+        verify(imageFetcher, never()).fetchImage(anyString());
+    }
+
+    @Test
+    public void searchAutomaticPhoto_unknownSource_noted() {
+        photoProperties.setSources(List.of("INSTAGRAM_FEEDS"));
+
+        PhotoPipelineService.AutomaticPhotoSearch search = service.searchAutomaticPhoto(post);
+
+        assertTrue(search.notes().contains("Unknown photo sources in PHOTO_SOURCES: INSTAGRAM_FEEDS"));
+        assertTrue(search.notes().contains("No automatic photo sources configured (PHOTO_SOURCES=INSTAGRAM_FEEDS)"));
+    }
+
+    @Test
+    public void searchAutomaticPhoto_rejectedCandidates_notedWithReasons() {
+        photoProperties.setSources(List.of("FAKE_AUTO"));
+
+        PhotoPipelineService.AutomaticPhotoSearch search = service.searchAutomaticPhoto(post);
+
+        assertTrue(search.photo().isEmpty());
+        assertTrue(search.notes().contains("FAKE_AUTO: 1 candidate photos"), search.notes().toString());
+        assertTrue(search.notes().stream().anyMatch(note -> note.startsWith("FAKE_AUTO photo 1 rejected by NOOP")), search.notes().toString());
+    }
+
+    @Test
+    public void searchAutomaticPhoto_downloadFails_noted() throws Exception {
+        photoProperties.setSources(List.of("FAKE_AUTO"));
+        when(imageFetcher.fetchImage(anyString())).thenThrow(new ImageFetchException("Image download failed with status 403"));
+
+        PhotoPipelineService.AutomaticPhotoSearch search = service.searchAutomaticPhoto(post);
+
+        assertTrue(search.notes().contains("FAKE_AUTO photo 1 failed: Image download failed with status 403"), search.notes().toString());
+    }
+
+    @Test
     public void noPhotoSource_returnsNothing() throws Exception {
         assertTrue(new NoPhotoSource().findCandidates(post.getPlayer(), null).isEmpty());
         verify(imageFetcher, never()).fetchImage(anyString());

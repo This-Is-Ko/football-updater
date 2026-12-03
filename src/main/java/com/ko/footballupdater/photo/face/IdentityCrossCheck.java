@@ -71,7 +71,7 @@ public class IdentityCrossCheck {
             return Result.unknown("Jersey and name cross-check skipped (LLM disabled)");
         }
         if (!llmProperties.isVisionEnabled()) {
-            log.atInfo().setMessage("Identity cross-check skipped, vision is disabled (LLM_VISION_ENABLED=false)").log();
+            log.atInfo().setMessage("Identity cross-check skipped, vision is disabled (llm.visionEnabled=false)").log();
             return Result.unknown("Jersey and name cross-check skipped (vision disabled)");
         }
         IdentityReadResponse read;
