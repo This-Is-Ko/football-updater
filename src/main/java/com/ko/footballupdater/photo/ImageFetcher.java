@@ -58,11 +58,16 @@ public class ImageFetcher {
                 .build();
         URI uri = validateUri(url);
         for (int redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
-            HttpRequest request = HttpRequest.newBuilder(uri)
+            HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
                     .timeout(Duration.ofSeconds(photoProperties.getDownloadTimeoutSeconds()))
                     .header("Accept", "image/*")
-                    .GET()
-                    .build();
+                    .GET();
+            // Wikimedia and some other image hosts return 403 without a descriptive User-Agent
+            String userAgent = photoProperties.getUserAgent();
+            if (userAgent != null && !userAgent.isBlank()) {
+                builder.header("User-Agent", userAgent.trim());
+            }
+            HttpRequest request = builder.build();
             HttpResponse<InputStream> response;
             try {
                 response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());

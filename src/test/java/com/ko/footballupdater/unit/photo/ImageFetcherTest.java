@@ -13,6 +13,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -71,6 +72,25 @@ public class ImageFetcherTest {
 
         assertEquals(300, image.getWidth());
         assertEquals(200, image.getHeight());
+    }
+
+    @Test
+    public void fetchImage_sendsDescriptiveUserAgent() throws Exception {
+        byte[] body = jpeg(10, 10);
+        AtomicReference<String> userAgent = new AtomicReference<>();
+        server.createContext("/ua.jpg", exchange -> {
+            userAgent.set(exchange.getRequestHeaders().getFirst("User-Agent"));
+            exchange.getResponseHeaders().add("Content-Type", "image/jpeg");
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(body);
+            }
+        });
+
+        imageFetcher.fetchImage(baseUrl + "/ua.jpg");
+
+        assertEquals(photoProperties.getUserAgent(), userAgent.get());
+        assertTrue(userAgent.get().startsWith("football-updater/"));
     }
 
     @Test

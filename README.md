@@ -164,6 +164,7 @@ Standout photo pipeline
     PHOTO_FRAMER - Optional, default CENTER. VISION asks the vision model where the player is
     PHOTO_MAX_DOWNLOAD_BYTES - Optional, default 10485760
     PHOTO_DOWNLOAD_TIMEOUT_SECONDS - Optional, default 10
+    PHOTO_USER_AGENT - Optional, User-Agent for photo downloads, default "football-updater/1.0 (+https://github.com/This-Is-Ko/football-updater)". Wikimedia refuses requests without a descriptive one
 
 On the review page, "Use photo URL" downloads an http/https image (size limit, timeout, no private addresses), frames
 it, regenerates the standout image, re-runs QA and stores the photo URL and licence on the post. Create the new columns
