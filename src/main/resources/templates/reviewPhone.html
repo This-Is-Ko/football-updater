@@ -26,11 +26,13 @@
                 </div>
                 <p th:if="${#lists.isEmpty(post.imagesUrls)}" class="text-danger">No images yet, so this can only be approved from the dashboard after adding them.</p>
 
+                <p th:if="${post.photoPermissionPending}" class="text-danger">The photo owner has to be asked first. Mark permission as given on the dashboard, then approve.</p>
+
                 <form method="post" th:action="@{/review/{t}/approve(t=${token})}">
                     <label for="caption" class="form-label">Caption</label>
                     <textarea id="caption" name="caption" rows="8" th:text="${post.caption}" class="form-control mb-3"></textarea>
                     <button class="btn btn-success btn-lg w-100 mb-2" type="submit"
-                            th:disabled="${#lists.isEmpty(post.imagesUrls)}"
+                            th:disabled="${#lists.isEmpty(post.imagesUrls) OR post.photoPermissionPending}"
                             onclick="this.disabled=true; this.form.submit();">Approve and post</button>
                 </form>
                 <form method="post" th:action="@{/review/{t}/reject(t=${token})}">

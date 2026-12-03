@@ -63,6 +63,21 @@ public class ReviewViewController {
         return "redirect:/posts/review";
     }
 
+    @PostMapping("/{postId}/photo-permission")
+    public String grantPhotoPermission(@PathVariable("postId") Integer postId,
+                                       @RequestParam(value = "account", required = false) String account,
+                                       @RequestParam(value = "alwaysAllow", defaultValue = "false") boolean alwaysAllow,
+                                       RedirectAttributes redirectAttributes) {
+        try {
+            draftReviewService.grantPhotoPermission(postId, account, alwaysAllow);
+            addMessage(redirectAttributes, "Photo permission marked as given", MessageType.SUCCESS);
+        } catch (Exception ex) {
+            log.atError().setMessage("Marking photo permission failed").setCause(ex).addKeyValue("postId", postId).log();
+            addMessage(redirectAttributes, "Marking photo permission failed - " + ex.getMessage(), MessageType.ERROR);
+        }
+        return "redirect:/posts/review";
+    }
+
     @PostMapping("/{postId}/reject")
     public String reject(@PathVariable("postId") Integer postId, RedirectAttributes redirectAttributes) {
         try {

@@ -3,6 +3,7 @@ package com.ko.footballupdater.services;
 import com.ko.footballupdater.configuration.ImageGeneratorProperties;
 import com.ko.footballupdater.llm.VisionQaService;
 import com.ko.footballupdater.models.DraftStatus;
+import com.ko.footballupdater.models.PhotoPermissionStatus;
 import com.ko.footballupdater.models.PostType;
 import com.ko.footballupdater.models.form.StatisticEntryGenerateDto;
 import com.ko.footballupdater.photo.PhotoPipelineService;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -51,6 +53,9 @@ public class DraftReviewService {
     @Autowired
     private ImageGeneratorProperties imageGeneratorProperties;
 
+    @Autowired
+    private PhotoSourceAccountService photoSourceAccountService;
+
     // Posts currently being approved, guards against double submits posting twice
     private final Set<Integer> approvalsInProgress = ConcurrentHashMap.newKeySet();
 
@@ -79,6 +84,9 @@ public class DraftReviewService {
             if (post.isPostedStatus()) {
                 throw new IllegalStateException("Post has already been posted");
             }
+            if (PhotoPermissionStatus.PENDING.equals(post.getPhotoPermissionStatus())) {
+                throw new IllegalStateException("Ask the photo owner first, then mark permission as given");
+            }
             List<String> imageUrls = post.getImagesUrls();
             if (imageUrls.isEmpty()) {
                 throw new IllegalStateException("Post has no images to upload");
@@ -91,7 +99,7 @@ public class DraftReviewService {
                 entries.add(new ImageUrlEntry(i + 1, imageUrls.get(i)));
             }
             uploadPostDto.setImageUrls(entries);
-            uploadPostDto.setCaption(caption != null && !caption.isBlank() ? caption : post.getCaption());
+            uploadPostDto.setCaption(withPhotoCredit(caption != null && !caption.isBlank() ? caption : post.getCaption(), post));
             uploadPostDto.setUploadDestination(UploadDestination.INSTAGRAM);
 
             // Marks the post as posted and approved on success
@@ -141,6 +149,47 @@ public class DraftReviewService {
         visionQaService.review(post);
         postRepository.save(post);
         log.atInfo().setMessage("Standout image regenerated with reviewer photo").addKeyValue("postId", postId).log();
+    }
+
+    /**
+     * Add "\uD83D\uDCF8 @owner" to the caption when the photo has a known Instagram owner who isn't credited yet.
+     */
+    public static String withPhotoCredit(String caption, Post post) {
+        String account = post.getPhotoAccount();
+        if (account == null || account.isBlank()) {
+            return caption;
+        }
+        String handle = "@" + account;
+        String text = caption != null ? caption : "";
+        if (text.toLowerCase(Locale.ROOT).contains(handle.toLowerCase(Locale.ROOT))) {
+            return text;
+        }
+        return text.isBlank() ? "\uD83D\uDCF8 " + handle : text.stripTrailing() + "\n\n\uD83D\uDCF8 " + handle;
+    }
+
+    /**
+     * Mark that the photo owner said yes. The account can be given here when the source didn't know it (hashtag
+     * photos). With alwaysAllow, the account becomes GRANTED so its photos are used without asking next time.
+     */
+    public void grantPhotoPermission(Integer postId, String account, boolean alwaysAllow) {
+        Post post = postService.getPostById(postId);
+        if (!DraftStatus.PENDING_REVIEW.equals(post.getDraftStatus())) {
+            throw new IllegalStateException("Post is not pending review");
+        }
+        if (post.getPhotoPermissionStatus() == null) {
+            throw new IllegalStateException("This photo doesn't need permission");
+        }
+        String username = PhotoSourceAccountService.normaliseUsername(account);
+        if (username != null) {
+            post.setPhotoAccount(username);
+            post.setPhotoLicence("\uD83D\uDCF8 @" + username);
+        }
+        post.setPhotoPermissionStatus(PhotoPermissionStatus.GRANTED);
+        postRepository.save(post);
+        if (alwaysAllow && post.getPhotoAccount() != null) {
+            photoSourceAccountService.allowAlways(post.getPhotoAccount());
+        }
+        log.atInfo().setMessage("Photo permission marked as given").addKeyValue("postId", postId).log();
     }
 
     public void reject(Integer postId) {

@@ -33,7 +33,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/**").permitAll()
                         // Dashboard pages can upload, generate, edit and delete data, so they require the dashboard login
                         .requestMatchers("/posts", "/posts/**", "/teams", "/teams/**", "/players", "/players/**",
-                                "/performance", "/performance/**").authenticated()
+                                "/performance", "/performance/**", "/photo-accounts", "/photo-accounts/**").authenticated()
                         // Phone review links carry a signed, single-use token checked by PhoneReviewViewController
                         .requestMatchers("/review/**").permitAll()
                         .requestMatchers("/facebook/auth").permitAll()
