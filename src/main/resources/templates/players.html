@@ -7,6 +7,9 @@
             <div th:replace="~{fragments/header.html :: header}"></div>
             <br>
             <h2>Players</h2>
+            <div th:if="${message}" th:classappend="${messageType == 'success' ? 'success-message' : 'error-message'}">
+                <p th:text="${message}"></p>
+            </div>
             <br>
             <div class="table-responsive">
                 <table class="table table-bordered">
@@ -20,6 +23,7 @@
                         <th>Match Date</th>
                         <th>Team</th>
                         <th>ID</th>
+                        <th>Update</th>
                     </tr>
                     </thead>
                     <tbody>
@@ -41,6 +45,17 @@
                         <td th:if="${ player.team != null}" th:text="${player.team.name}"></td>
                         <td th:if="${ player.team == null}"></td>
                         <td th:text="${player.id}"></td>
+                        <td class="text-nowrap">
+                            <form method="post" th:action="@{/players/{id}/update(id=${player.id})}" class="d-inline">
+                                <button type="submit" class="btn btn-sm btn-primary" title="Check for a new match now"
+                                        onclick="this.disabled=true; this.innerText='Updating...'; this.form.submit();">Update now</button>
+                            </form>
+                            <form method="post" th:action="@{/players/{id}/update(id=${player.id})}" class="d-inline">
+                                <input type="hidden" name="force" value="true">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary" title="Parse the latest match again, even if it was already checked"
+                                        onclick="this.disabled=true; this.innerText='Updating...'; this.form.submit();">Re-check</button>
+                            </form>
+                        </td>
                     </tr>
                     </tbody>
                 </table>
