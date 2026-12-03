@@ -26,8 +26,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Reads public posts from Instagram with the app's own Instagram login: other professional accounts through
- * Business Discovery, and hashtags through hashtag search. The token needs instagram_basic and
- * pages_read_engagement, and hashtag search also needs the Instagram Public Content Access feature.
+ * Business Discovery, and hashtags through hashtag search. The token needs instagram_basic,
+ * instagram_manage_insights and pages_read_engagement, and hashtag search also needs the Instagram Public Content
+ * Access feature.
  */
 @Slf4j
 @Component

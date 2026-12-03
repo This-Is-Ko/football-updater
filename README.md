@@ -188,8 +188,9 @@ Add the accounts to read on the Photo Accounts page. Each has a permission level
 An account with a team is only read for that team's players. Candidates are tried in this order: accounts that don't
 need asking, posts whose caption names the player, later carousel slides before covers, newest first. The source
 needs PHOTO_MATCHER=FACE_SIDECAR, since NOOP never accepts automatic photos. It reads other accounts through
-Instagram Business Discovery with the app's login, so FACEBOOK_API_SCOPE needs `instagram_basic` and
-`pages_read_engagement` (log in again after changing it). Only business and creator accounts can be read. Hashtag
+Instagram Business Discovery with the app's login, so FACEBOOK_API_SCOPE needs `instagram_basic`,
+`instagram_manage_insights` and `pages_read_engagement` (log in again after changing it). Only public Business and
+Creator accounts can be read: a personal account returns "Invalid user id". Hashtag
 search also needs the Instagram Public Content Access feature. Create the table and columns with
 `src/main/resources/database/photo_source_accounts.sql`.
 
