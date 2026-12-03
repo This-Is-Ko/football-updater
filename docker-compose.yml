@@ -30,7 +30,8 @@ services:
     image: kobo67/true-shuffle:footballupdater
     container_name: footballupdater
     hostname: footballupdater
-    command: java -Xmx512m -jar /app.jar --spring.profiles.active=prod --spring.config.additional-location=file:/config/
+    # Appended to the image ENTRYPOINT (java -jar app.jar --spring.profiles.active=prod)
+    command: --spring.config.additional-location=file:/config/
     volumes:
       - "${HOST_DIR}/footballupdater/data:/data"
       - "${HOST_DIR}/footballupdater/config:/config"
@@ -45,6 +46,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
       # Sofascore always goes through the web-fetcher (it returns 403 to Java/curl)
       FETCH_PROXY_URL: http://web-fetcher:8002
+      JAVA_TOOL_OPTIONS: -Xmx512m
     ports:
       - "8081:8081"                        # LAN access to the dashboard; no tunnel while off public
     depends_on:

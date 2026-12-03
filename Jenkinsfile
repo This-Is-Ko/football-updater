@@ -18,7 +18,7 @@ pipeline {
             steps {
                 git branch: 'master', url: 'https://github.com/This-Is-Ko/football-updater'
 
-                // Private fonts + prod config
+                // Private fonts
                 dir('extras') {
                     git branch: 'main', credentialsId: env.GITHUB_CREDENTIALS, url: 'https://github.com/This-Is-Ko/football-updater-extras'
                 }
@@ -29,7 +29,9 @@ pipeline {
             steps {
                 sh 'mkdir -p src/main/resources/fonts/'
                 sh 'cp extras/fonts/* src/main/resources/fonts/'
-                sh 'cp extras/config/* src/main/resources/'
+                // Prod config is not baked in: compose mounts it at /config on the VM.
+                // Remove the copy earlier builds left in this workspace (it is gitignored, so checkout keeps it)
+                sh 'rm -f src/main/resources/application-prod.properties'
             }
         }
 
