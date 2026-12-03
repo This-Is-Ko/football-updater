@@ -147,8 +147,12 @@ With the LLM enabled, an editor agent picks which posts to publish, the post typ
 caption agent writes the caption in the style of the examples in `src/main/resources/llm/caption-examples.txt`.
 Every number in an LLM caption must appear in the post's stats or match data and names must match the database,
 otherwise it retries once and then falls back to the template caption. With the LLM disabled (or on any failure),
-the rule-based highlights and template captions are used. STANDOUT picks get a standout image generated with the
-player's standout base image, or the generic base image (IMAGE_GENERATOR_GENERIC_BASE_IMAGE_FILE) if there isn't one. Approve uploads to Instagram through the normal upload path, Reject removes the draft from the queue.
+the rule-based highlights and template captions are used. STANDOUT picks get a standout image generated on an
+automatic photo (PHOTO_SOURCES), or on the player's standout base image when no photo is found. With neither, the
+standout image is skipped and the draft stays an all-stat post; add a photo with "Use photo URL" on the review page.
+The review page lists what the photo search found under "Photo search" (accounts read, photos in the match window,
+why photos were rejected), and the app logs it as "Automatic photo search for ...". Approve uploads to Instagram
+through the normal upload path, Reject removes the draft from the queue.
 Create the new columns with `src/main/resources/database/post_draft_review.sql`.
 
     LLM_VISION_MODEL - Optional, default claude-opus-5-5, used for photo framing and vision QA

@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 
 /**
- * Default source: no automatic photos, so the player or generic base image is used.
+ * Default source: no automatic photos. Standout drafts then use the player standout base image, or stay all-stat posts.
  */
 @Component
 public class NoPhotoSource implements PhotoSource {

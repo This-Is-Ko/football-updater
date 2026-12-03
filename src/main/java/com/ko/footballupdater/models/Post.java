@@ -267,6 +267,40 @@ public class Post {
     }
 
     /**
+     * Marks where the automatic photo search notes start in {@link #llmReason}.
+     */
+    public static final String PHOTO_SEARCH_MARKER = " Photo search: ";
+
+    /**
+     * The editor reason without the photo search notes, for display.
+     */
+    public String getLlmReasonSummary() {
+        if (llmReason == null) {
+            return null;
+        }
+        int index = llmReason.indexOf(PHOTO_SEARCH_MARKER);
+        return index < 0 ? llmReason : llmReason.substring(0, index).trim();
+    }
+
+    /**
+     * Notes on the automatic photo search (sources, accounts read, rejected photos), for display.
+     */
+    public List<String> getPhotoSearchNoteList() {
+        if (llmReason == null) {
+            return new ArrayList<>();
+        }
+        int index = llmReason.indexOf(PHOTO_SEARCH_MARKER);
+        if (index < 0) {
+            return new ArrayList<>();
+        }
+        String notes = llmReason.substring(index + PHOTO_SEARCH_MARKER.length()).trim();
+        if (notes.endsWith(".")) {
+            notes = notes.substring(0, notes.length() - 1);
+        }
+        return java.util.Arrays.stream(notes.split("; ")).map(String::trim).filter(note -> !note.isEmpty()).toList();
+    }
+
+    /**
      * Matcher reasons for display, from {@link #photoMatchNotes}.
      */
     public List<String> getPhotoMatchNoteList() {

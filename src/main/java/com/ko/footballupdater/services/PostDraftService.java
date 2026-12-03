@@ -129,13 +129,20 @@ public class PostDraftService {
                 }
 
                 if (EditorPostType.STANDOUT.equals(decision.postType()) && !decision.featuredStats().isEmpty()) {
-                    StandoutImageResult imageResult = generateStandoutImage(post, decision.featuredStats());
+                    List<String> photoNotes = new ArrayList<>();
+                    StandoutImageResult imageResult = generateStandoutImage(post, decision.featuredStats(), photoNotes);
                     if (imageResult == StandoutImageResult.NOT_GENERATED) {
                         reason.append(" (standout image not generated)");
+                    } else if (imageResult == StandoutImageResult.SKIPPED_NO_PHOTO) {
+                        reason.append(" (standout image skipped: no photo found and no player standout base image,"
+                                + " add one with \"Use photo URL\")");
                     } else if (imageResult == StandoutImageResult.GENERATED_WITH_PHOTO) {
                         reason.append(" (standout image uses a photo from ").append(post.getPhotoSourceName()).append(")");
-                    } else if (imageResult == StandoutImageResult.GENERATED_WITH_GENERIC_BASE) {
-                        reason.append(" (standout image uses the generic base image, no player standout base image found)");
+                    } else if (imageResult == StandoutImageResult.GENERATED) {
+                        reason.append(" (standout image uses the player standout base image)");
+                    }
+                    if (imageResult != StandoutImageResult.GENERATED_WITH_PHOTO && !photoNotes.isEmpty()) {
+                        reason.append(Post.PHOTO_SEARCH_MARKER).append(String.join("; ", photoNotes)).append(".");
                     }
                 } else if (EditorPostType.SUMMARY_MEMBER.equals(decision.postType())) {
                     reason.append(" (suggested for a summary post)");
@@ -199,16 +206,19 @@ public class PostDraftService {
 
     enum StandoutImageResult {
         GENERATED,
-        GENERATED_WITH_GENERIC_BASE,
         GENERATED_WITH_PHOTO,
+        SKIPPED_NO_PHOTO,
         NOT_GENERATED
     }
 
     /**
-     * Generate the standout image with the player standout base image, or the generic base image when that is
-     * missing, and add it to the front of the post images.
+     * Generate the standout image on an automatic photo, or on the player standout base image when no photo is found,
+     * and add it to the front of the post images. With neither, no standout image is made and the post stays an
+     * all-stat post: the generic base image is the stat template, which the white standout text doesn't show on.
+     *
+     * @param photoNotes filled with notes on the photo search, for the reviewer
      */
-    StandoutImageResult generateStandoutImage(Post post, List<String> featuredStats) {
+    StandoutImageResult generateStandoutImage(Post post, List<String> featuredStats, List<String> photoNotes) {
         if (!imageGeneratorProperties.isEnabled()) {
             return StandoutImageResult.NOT_GENERATED;
         }
@@ -219,9 +229,14 @@ public class PostDraftService {
         // A photo from the configured photo sources, if one passes the matcher (none by default)
         Optional<PhotoPipelineService.SelectedPhoto> photo = Optional.empty();
         try {
-            photo = photoPipelineService.findAutomaticPhoto(post);
+            PhotoPipelineService.AutomaticPhotoSearch search = photoPipelineService.searchAutomaticPhoto(post);
+            if (search != null) {
+                photo = search.photo();
+                photoNotes.addAll(search.notes());
+            }
         } catch (Exception ex) {
             log.atWarn().setMessage("Photo pipeline failed, using the base image").setCause(ex).addKeyValue("postId", post.getId()).log();
+            photoNotes.add("Photo search failed: " + ex.getMessage());
         }
         if (photo.isPresent()) {
             try {
@@ -229,18 +244,31 @@ public class PostDraftService {
                 return StandoutImageResult.GENERATED_WITH_PHOTO;
             } catch (Exception ex) {
                 log.atWarn().setMessage("Unable to generate standout image with photo, using the base image").setCause(ex).addKeyValue("postId", post.getId()).log();
+                photoNotes.add("Unable to draw the standout image on the photo found: " + ex.getMessage());
             }
+        }
+        if (!hasPlayerStandoutBaseImage(post)) {
+            log.atInfo().setMessage("No photo and no player standout base image, standout image skipped").addKeyValue("postId", post.getId()).log();
+            return StandoutImageResult.SKIPPED_NO_PHOTO;
         }
         try {
             // Only upload the new standout image, the stat images are already uploaded
             post.setImagesFileNames(new ArrayList<>());
-            boolean usedGenericBase = imageGeneratorService.generateStandoutStatsImage(post, selectedStats, null, true);
+            imageGeneratorService.generateStandoutStatsImage(post, selectedStats, null, false);
             amazonS3Service.uploadToS3(post, true);
             post.setPostType(PostType.STANDOUT_STATS_POST);
-            return usedGenericBase ? StandoutImageResult.GENERATED_WITH_GENERIC_BASE : StandoutImageResult.GENERATED;
+            return StandoutImageResult.GENERATED;
         } catch (Exception ex) {
             log.atWarn().setMessage("Unable to generate standout image").setCause(ex).addKeyValue("postId", post.getId()).log();
             return StandoutImageResult.NOT_GENERATED;
+        }
+    }
+
+    private boolean hasPlayerStandoutBaseImage(Post post) {
+        try {
+            return imageGeneratorService.loadPlayerStandoutBaseImage(post) != null;
+        } catch (Exception ex) {
+            return false;
         }
     }
 

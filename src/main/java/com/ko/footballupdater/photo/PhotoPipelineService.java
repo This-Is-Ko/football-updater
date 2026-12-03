@@ -29,6 +29,19 @@ public class PhotoPipelineService {
     public record SelectedPhoto(PhotoCandidate candidate, BufferedImage image, ImageGenParams imageGenParams, MatchResult matchResult) {
     }
 
+    /**
+     * The photo found, if any, and short notes on what was searched and why photos were skipped, for the reviewer.
+     */
+    public record AutomaticPhotoSearch(Optional<SelectedPhoto> photo, List<String> notes) {
+
+        public static AutomaticPhotoSearch none(String note) {
+            return new AutomaticPhotoSearch(Optional.empty(), List.of(note));
+        }
+    }
+
+    // Rejections listed one by one on the draft, the rest are counted
+    static final int MAX_REJECTION_NOTES = 5;
+
     @Autowired
     private PhotoProperties photoProperties;
 
@@ -88,35 +101,97 @@ public class PhotoPipelineService {
      * Try the configured sources in order and return the first candidate that downloads and passes the matcher.
      */
     public Optional<SelectedPhoto> findAutomaticPhoto(Post post) {
+        return searchAutomaticPhoto(post).photo();
+    }
+
+    /**
+     * Like {@link #findAutomaticPhoto(Post)}, also returning notes on why no photo was found.
+     */
+    public AutomaticPhotoSearch searchAutomaticPhoto(Post post) {
         if (post.getPlayer() == null) {
-            return Optional.empty();
+            return AutomaticPhotoSearch.none("No player on the post");
+        }
+        List<String> notes = new ArrayList<>();
+        List<String> unknown = unknownSourceNames();
+        if (!unknown.isEmpty()) {
+            notes.add("Unknown photo sources in PHOTO_SOURCES: " + String.join(", ", unknown));
+        }
+        // NONE finds nothing and MANUAL_URL only takes photos the reviewer pastes
+        List<PhotoSource> sources = activeSources().stream()
+                .filter(source -> !NoPhotoSource.NAME.equals(source.name()) && !ManualUrlPhotoSource.NAME.equals(source.name()))
+                .toList();
+        if (sources.isEmpty()) {
+            notes.add("No automatic photo sources configured (PHOTO_SOURCES=" + String.join(",", photoProperties.getSources()) + ")");
+            logSearch(post, notes);
+            return new AutomaticPhotoSearch(Optional.empty(), notes);
         }
         Match match = post.getPlayerMatchPerformanceStats() != null ? post.getPlayerMatchPerformanceStats().getMatch() : null;
         PlayerMatcher matcher = matcher();
-        for (PhotoSource source : activeSources()) {
+        for (PhotoSource source : sources) {
             List<PhotoCandidate> candidates;
+            List<String> sourceNotes = new ArrayList<>();
             try {
-                candidates = source.findCandidates(post.getPlayer(), match);
+                candidates = source.findCandidates(post.getPlayer(), match, sourceNotes);
             } catch (Exception ex) {
                 log.atWarn().setMessage("Photo source " + source.name() + " failed").setCause(ex).log();
+                sourceNotes.forEach(note -> notes.add(source.name() + " " + note));
+                notes.add(source.name() + " failed: " + ex.getMessage());
                 continue;
             }
+            sourceNotes.forEach(note -> notes.add(source.name() + " " + note));
+            notes.add(source.name() + ": " + candidates.size() + " candidate photos");
+            int rejected = 0;
+            int number = 0;
             for (PhotoCandidate candidate : candidates) {
+                number++;
                 try {
                     BufferedImage image = imageFetcher.fetchImage(candidate.url());
                     MatchResult result = matcher.match(post.getPlayer(), candidate, image);
                     if (!result.passed()) {
                         log.atInfo().setMessage("Photo candidate rejected by " + matcher.name() + ": " + result.reasons())
                                 .addKeyValue("postId", post.getId()).log();
+                        if (++rejected <= MAX_REJECTION_NOTES) {
+                            notes.add(source.name() + " photo " + number + " rejected by " + matcher.name() + ": "
+                                    + String.join(", ", result.reasons()) + describe(candidate));
+                        }
                         continue;
                     }
-                    return Optional.of(new SelectedPhoto(candidate, image, framer().frame(image, STANDOUT_CANVAS_SIZE), result));
+                    logSearch(post, notes);
+                    return new AutomaticPhotoSearch(Optional.of(new SelectedPhoto(candidate, image, framer().frame(image, STANDOUT_CANVAS_SIZE), result)), notes);
                 } catch (Exception ex) {
                     log.atWarn().setMessage("Photo candidate from " + source.name() + " failed").setCause(ex).addKeyValue("postId", post.getId()).log();
+                    if (++rejected <= MAX_REJECTION_NOTES) {
+                        notes.add(source.name() + " photo " + number + " failed: " + ex.getMessage() + describe(candidate));
+                    }
                 }
             }
+            if (rejected > MAX_REJECTION_NOTES) {
+                notes.add(source.name() + ": " + (rejected - MAX_REJECTION_NOTES) + " more photos rejected");
+            }
         }
-        return Optional.empty();
+        logSearch(post, notes);
+        return new AutomaticPhotoSearch(Optional.empty(), notes);
+    }
+
+    private List<String> unknownSourceNames() {
+        List<String> unknown = new ArrayList<>();
+        for (String name : photoProperties.getSources()) {
+            String trimmed = name.trim().toUpperCase(Locale.ROOT);
+            if (!trimmed.isEmpty() && photoSources.stream().noneMatch(source -> source.name().equals(trimmed))) {
+                unknown.add(trimmed);
+            }
+        }
+        return unknown;
+    }
+
+    private static String describe(PhotoCandidate candidate) {
+        String where = candidate.pageUrl() != null ? candidate.pageUrl() : candidate.account() != null ? "@" + candidate.account() : null;
+        return where != null ? " (" + where + ")" : "";
+    }
+
+    private static void logSearch(Post post, List<String> notes) {
+        log.atInfo().setMessage("Automatic photo search for " + post.getPlayer().getName() + ": " + String.join("; ", notes))
+                .addKeyValue("postId", post.getId()).log();
     }
 
     /**
