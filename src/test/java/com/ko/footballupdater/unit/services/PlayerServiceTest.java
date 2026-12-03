@@ -12,6 +12,7 @@ import com.ko.footballupdater.repositories.PlayerRepository;
 import com.ko.footballupdater.repositories.PostRepository;
 import com.ko.footballupdater.responses.UpdatePlayersResponse;
 import com.ko.footballupdater.services.AmazonS3Service;
+import com.ko.footballupdater.services.DiscordNotificationService;
 import com.ko.footballupdater.services.EmailService;
 import com.ko.footballupdater.services.ImageGeneratorService;
 import com.ko.footballupdater.services.ParsingService;
@@ -62,6 +63,9 @@ public class PlayerServiceTest {
 
     @Mock
     private EmailService emailService;
+
+    @Mock
+    private DiscordNotificationService discordNotificationService;
 
     @Mock
     private AmazonS3Service amazonS3Service;
@@ -139,6 +143,7 @@ public class PlayerServiceTest {
         when(mockPerformanceStats.getMatch()).thenReturn(match);
 
         when(emailService.sendEmailUpdate(anyList())).thenReturn(true);
+        when(discordNotificationService.sendNewPosts(anyList())).thenReturn(true);
 
         when(postRepository.save(any(Post.class))).thenReturn(new Post());
 
@@ -149,6 +154,11 @@ public class PlayerServiceTest {
         UpdatePlayersResponse response = playerService.updateDataForPlayer(playerId);
 
         assertTrue(response.isEmailSent());
+        assertTrue(response.isDiscordSent());
+        // Discord issues the review links, so it runs before the posts are saved for the last time
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(discordNotificationService, emailService);
+        order.verify(discordNotificationService).sendNewPosts(anyList());
+        order.verify(emailService).sendEmailUpdate(anyList());
         assertEquals(1, response.getNumPlayersUpdated());
         assertNotNull(response.getPlayersUpdated());
         assertEquals(1, response.getPlayersUpdated().size());

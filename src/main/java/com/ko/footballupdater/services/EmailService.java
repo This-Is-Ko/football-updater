@@ -34,6 +34,9 @@ public class EmailService {
     @Autowired
     private ReviewLinkService reviewLinkService;
 
+    @Autowired
+    private DiscordNotificationService discordNotificationService;
+
     public boolean sendEmailUpdate(List<Post> posts){
         // Check config for email enabled status
         if (!mailerProperties.isEnabled()) {
@@ -49,7 +52,8 @@ public class EmailService {
         List<AttachmentResource> attachments = new ArrayList<>();
         // Create email body
         StringBuilder emailContent = new StringBuilder();
-        boolean reviewLinksEnabled = reviewLinkService.isEnabled();
+        // Review links are single-use, so when Discord is on it carries them and the email doesn't issue its own
+        boolean reviewLinksEnabled = reviewLinkService.isEnabled() && !discordNotificationService.isActive();
         if (reviewLinksEnabled && posts.stream().anyMatch(this::isPendingReview)) {
             emailContent.append("Drafts are ready for review. Tap a link to approve or reject it from your phone, ")
                     .append("or open the full queue: ").append(reviewLinkService.reviewQueueUrl()).append("\n\n");

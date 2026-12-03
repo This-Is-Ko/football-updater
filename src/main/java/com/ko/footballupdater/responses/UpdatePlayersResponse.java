@@ -15,4 +15,6 @@ public class UpdatePlayersResponse {
     private int numPlayersUpdated = 0;
 
     private boolean isEmailSent = false;
+
+    private boolean isDiscordSent = false;
 }

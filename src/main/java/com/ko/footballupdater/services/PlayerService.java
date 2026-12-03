@@ -52,6 +52,9 @@ public class PlayerService {
     private EmailService emailService;
 
     @Autowired
+    private DiscordNotificationService discordNotificationService;
+
+    @Autowired
     private AmazonS3Service amazonS3Service;
 
     @Autowired
@@ -237,6 +240,9 @@ public class PlayerService {
         } catch (Exception ex) {
             log.atWarn().setMessage("Preparing drafts failed, posts keep their template captions").setCause(ex).log();
         }
+
+        // Notify Discord first: it issues the review links, which are saved with the posts below
+        response.setDiscordSent(discordNotificationService.sendNewPosts(posts));
 
         // Attempt to send email with updates
         boolean isEmailSent = emailService.sendEmailUpdate(posts);
