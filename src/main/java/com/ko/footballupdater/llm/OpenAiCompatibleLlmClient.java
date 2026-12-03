@@ -99,7 +99,7 @@ public class OpenAiCompatibleLlmClient implements LlmClient {
     private String baseUrl() {
         String baseUrl = llmProperties.getBaseUrl();
         if (baseUrl == null || baseUrl.isBlank()) {
-            throw new IllegalStateException("LLM_BASE_URL must be set when LLM_PROVIDER=openai");
+            throw new IllegalStateException("LLM_BASE_URL must be set when llm.provider=openai");
         }
         return baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
     }

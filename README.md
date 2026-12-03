@@ -10,7 +10,7 @@ The custom image generator allows custom backgrounds to be inserted and select w
 
 Previously hosted on an EC2 instance, players/teams to check are stored in RDS MySQL database and configured with an external cron job to run at scheduled times.
 
-Currently hosted on a server and deployed in a docker container with data stored in aiven.io MySQL database.
+Currently self-hosted with docker compose (app, MySQL, face sidecar and web-fetcher).
 
 An email notification is also sent to the configured email when new posts are generated.
 
@@ -65,12 +65,8 @@ Post Version
     IG_POST_ACCOUNT_NAME
     IG_POST_DEFAULT_HASHTAGS
 
-Stat Image generator
+Stat Image generator (paths fixed to /input and /output; override image.generator.* in a local profile)
     
-    IMAGE_GENERATOR_ENABLED
-    IMAGE_GENERATOR_INPUT_PATH
-    IMAGE_GENERATOR_OUTPUT_PATH
-    IMAGE_GENERATOR_GENERIC_BASE_IMAGE_FILE
 
 Mailer
 
@@ -85,55 +81,34 @@ Mailer
 
 AWS S3 Uploads
 
-    AWS_S3_IS_ENABLED
     AWS_ACCESS_KEY
     AWS_SECRET_KEY
-    AWS_S3_BUCKET_NAME
     AWS_S3_OBJECT_KEY_PREFIX - Optional
 
 Facebook and Instagram API
 
     FACEBOOK_API_CLIENT_ID
     FACEBOOK_API_CLIENT_SECRET
-    FACEBOOK_API_RESPONSE_TYPE
-    FACEBOOK_API_SCOPE
     FACEBOOK_API_REDIRECT_URI
     FACEBOOK_API_INSTAGRAM_USER_ID
-    FACEBOOK_API_TOKEN_REFRESH_THRESHOLD_DAYS - Optional, default 10
 
-After the Facebook login the short-lived token is exchanged for a long-lived token (~60 days), which is saved in the `api_token` table and loaded on startup. It is refreshed automatically once it has fewer than `FACEBOOK_API_TOKEN_REFRESH_THRESHOLD_DAYS` days left. TikTok tokens are saved in the same table and refreshed with the TikTok refresh token. Create the table with `src/main/resources/database/api_token.sql`.
+After the Facebook login the short-lived token is exchanged for a long-lived token (~60 days), which is saved in the `api_token` table and loaded on startup. It is refreshed automatically once it has fewer than 10 days left. TikTok tokens are saved in the same table and refreshed with the TikTok refresh token. Create the table with `src/main/resources/database/api_token.sql`.
 
 Scheduler (Spring cron format `second minute hour day month weekday`, `-` disables a job)
 
     SCHEDULER_ZONE - Optional, default UTC
     SCHEDULER_PLAYER_UPDATE_CRON - Optional, default "-" (disabled). e.g. "0 0 6 * * *" to run the player data update daily at 06:00
-    SCHEDULER_TOKEN_REFRESH_CRON - Optional, default "0 0 * * * *" (hourly check)
-    SCHEDULER_POOL_SIZE - Optional, default 2
 
 The player data update can still be triggered manually with `GET /api/player/data/update`.
 
-LLM editor and caption agents (optional)
+LLM editor and caption agents. They are on and use an OpenAI-compatible server (e.g. oMLX on a Mac Studio);
+llm.enabled and llm.provider are fixed in application.properties, as are timeouts and token limits.
+Set llm.enabled=false in a profile to use rule-based highlights and template captions instead.
 
-    LLM_ENABLED - Optional, default false
-    ANTHROPIC_API_KEY
-    LLM_MODEL - Optional, default claude-sonnet-5-5
-    LLM_MAX_POSTS_PER_RUN - Optional, default 10
-    LLM_CAPTION_EXAMPLES_LOCATION - Optional, default classpath:llm/caption-examples.txt
-    LLM_PROVIDER - Optional, default anthropic. openai uses any OpenAI-compatible server instead (see below)
-    LLM_TIMEOUT_SECONDS - Optional, default 120
-    LLM_MAX_TOKENS - Optional, default 16000
-    LLM_VISION_ENABLED - Optional, default true. false skips photo framing (centre crop instead), vision QA and the
-                         identity cross-check, e.g. when the model can't read images
-
-Running the LLM steps on a local OpenAI-compatible server (e.g. oMLX on a Mac Studio)
-
-    LLM_ENABLED=true
-    LLM_PROVIDER=openai
     LLM_BASE_URL=http://mac-studio.local:8000/v1     (include the /v1 path)
     LLM_API_KEY=                                    (only if the server needs one)
     LLM_MODEL=<text model id from /v1/models>
-    LLM_VISION_MODEL=<vision model id from /v1/models, or set LLM_VISION_ENABLED=false>
-    LLM_TIMEOUT_SECONDS=300                          (local models are slower)
+    LLM_VISION_MODEL=<vision model id from /v1/models>
 
 The app calls `{LLM_BASE_URL}/chat/completions` with the same prompts and JSON schemas as the Anthropic path.
 It asks for `response_format` `json_schema` first; if the server rejects that it falls back to `json_object` with
@@ -166,8 +141,6 @@ Standout photo pipeline
     PHOTO_SOURCES - Optional, default NONE. Priority list of photo sources, like DATASOURCE_PRIORITY
     PHOTO_MATCHER - Optional, default NOOP. NOOP only accepts photos picked on the review page. FACE_SIDECAR matches faces
     PHOTO_FRAMER - Optional, default CENTER. VISION asks the vision model where the player is
-    PHOTO_MAX_DOWNLOAD_BYTES - Optional, default 10485760
-    PHOTO_DOWNLOAD_TIMEOUT_SECONDS - Optional, default 10
 
 On the review page, "Use photo URL" downloads an http/https image (size limit, timeout, no private addresses), frames
 it, regenerates the standout image, re-runs QA and stores the photo URL and licence on the post. Create the new columns
@@ -177,10 +150,6 @@ Instagram photo source (PHOTO_SOURCES=INSTAGRAM_FEED,MANUAL_URL)
 
     PHOTO_INSTAGRAM_HASHTAGS - Optional, comma separated, without #. Searched for fan photos (always ask first).
                                Instagram allows 30 unique hashtags per 7 days
-    PHOTO_INSTAGRAM_WINDOW_DAYS - Optional, default 3. Days after the match that posts count as match photos
-    PHOTO_INSTAGRAM_POSTS_PER_ACCOUNT - Optional, default 25
-    PHOTO_INSTAGRAM_MAX_CANDIDATES - Optional, default 30. Each candidate is downloaded and face matched
-    PHOTO_INSTAGRAM_PREFER_LATER_SLIDES - Optional, default true. Try carousel slides 2+ before the cover photo
 
 Add the accounts to read on the Photo Accounts page. Each has a permission level:
 
@@ -192,7 +161,7 @@ Add the accounts to read on the Photo Accounts page. Each has a permission level
 An account with a team is only read for that team's players. Candidates are tried in this order: accounts that don't
 need asking, posts whose caption names the player, later carousel slides before covers, newest first. The source
 needs PHOTO_MATCHER=FACE_SIDECAR, since NOOP never accepts automatic photos. It reads other accounts through
-Instagram Business Discovery with the app's login, so FACEBOOK_API_SCOPE needs `instagram_basic`,
+Instagram Business Discovery with the app's login, so the Facebook login scope (facebook.api.scope) includes `instagram_basic`,
 `instagram_manage_insights` and `pages_read_engagement` (log in again after changing it). Only public Business and
 Creator accounts can be read: a personal account returns "Invalid user id". Hashtag
 search also needs the Instagram Public Content Access feature. Create the table and columns with
@@ -200,15 +169,8 @@ search also needs the Instagram Public Content Access feature. Create the table 
 
 Face matching (PHOTO_MATCHER=FACE_SIDECAR)
 
-    FACE_SIDECAR_URL - Optional, default http://localhost:8001
-    FACE_MODEL_PACK - Optional, default buffalo_l. Must match the sidecar's model; embeddings are stored per model
-    FACE_SIDECAR_CONNECT_TIMEOUT_MILLIS - Optional, default 2000
-    FACE_SIDECAR_READ_TIMEOUT_MILLIS - Optional, default 15000
     FACE_MIN_SIMILARITY - Optional, default 0.30. Automatic photos below this are rejected
     FACE_CONFIDENT_SIMILARITY - Optional, default 0.45. Matches below this are flagged on the review card
-    FACE_MIN_REFERENCES - Optional, default 3. Reference photos needed before automatic photos are matched
-    FACE_MAX_REFERENCES - Optional, default 5
-    FACE_CROSS_CHECK_ENABLED - Optional, default true. Claude reads the jersey number, shirt name and caption (needs LLM_ENABLED)
 
 `face-sidecar/` is a stateless Python service (InsightFace detection + ArcFace embeddings) that only embeds and
 compares faces. Start it with `docker compose up -d face-sidecar`; the model is baked into the image at build time and
@@ -232,23 +194,19 @@ confidence 0 and is flagged. Face embeddings are biometric data: keep them to th
 (`DELETE .../faces`, or deleting the player) when a player leaves. The buffalo_l pretrained models are licensed by
 InsightFace for non-commercial research use only.
 
-Fetch proxy for blocked data sources (optional)
+Fetch proxy for blocked data sources
 
-    FETCH_PROXY_URL - Optional, default empty (fetch directly). e.g. http://web-fetcher:8002
-    FETCH_PROXY_HOSTS - Optional, default api.sofascore.com,www.sofascore.com. Only these hosts use the proxy
-    FETCH_PROXY_CONNECT_TIMEOUT_MILLIS - Optional, default 3000
-    FETCH_PROXY_READ_TIMEOUT_MILLIS - Optional, default 30000
+    FETCH_PROXY_URL - Set to http://web-fetcher:8002 by docker-compose.yml. Empty fetches everything directly
 
 Sofascore returns 403 to requests from Java or curl, whatever headers are sent, because it checks the TLS fingerprint.
 `web-fetcher/` is a small stateless Python service that makes the request with curl_cffi, using a real browser's TLS
-fingerprint, and passes the body and status back. It only fetches hosts in its ALLOWED_HOSTS. Enable it with
-`COMPOSE_PROFILES=fetcher` and `FETCH_PROXY_URL=http://web-fetcher:8002` in stack.env. No port is published.
+fingerprint, and passes the body and status back. It only fetches hosts in its ALLOWED_HOSTS. It always runs in
+compose, and compose sets `FETCH_PROXY_URL=http://web-fetcher:8002` for the app. No port is published.
 
 Approve from your phone (optional)
 
     REVIEW_LINK_BASE_URL - Public address of the app, e.g. https://updater.example.com
     REVIEW_LINK_SECRET - Random value of at least 32 characters used to sign the links
-    REVIEW_LINK_EXPIRY_HOURS - Optional, default 48
 
 When both are set (and the email is enabled), the update email has a review link for each draft. The link opens a
 phone-sized page with the images and an editable caption, and Approve / Reject buttons. No dashboard login is needed:

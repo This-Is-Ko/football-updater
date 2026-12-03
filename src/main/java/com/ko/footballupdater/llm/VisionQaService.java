@@ -69,7 +69,7 @@ public class VisionQaService {
             return;
         }
         if (!llmProperties.isVisionEnabled()) {
-            log.atInfo().setMessage("Vision QA skipped, vision is disabled (LLM_VISION_ENABLED=false)").addKeyValue("postId", post.getId()).log();
+            log.atInfo().setMessage("Vision QA skipped, vision is disabled (llm.visionEnabled=false)").addKeyValue("postId", post.getId()).log();
             return;
         }
         try {
