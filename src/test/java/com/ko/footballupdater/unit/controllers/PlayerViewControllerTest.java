@@ -6,8 +6,9 @@ import com.ko.footballupdater.models.CheckedStatus;
 import com.ko.footballupdater.models.DataSourceSiteName;
 import com.ko.footballupdater.models.Player;
 import com.ko.footballupdater.models.form.PlayersDto;
-import com.ko.footballupdater.responses.UpdatePlayersResponse;
-import com.ko.footballupdater.services.PlayerService;
+import com.ko.footballupdater.services.PlayerUpdateService;
+import com.ko.footballupdater.services.PlayerUpdateService.State;
+import com.ko.footballupdater.services.PlayerUpdateService.UpdateStatus;
 import com.ko.footballupdater.services.PlayerViewService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,7 +19,9 @@ import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -30,8 +33,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = PlayerViewController.class)
@@ -46,13 +48,10 @@ public class PlayerViewControllerTest {
     private PlayerViewService playerViewService;
 
     @MockBean
-    private PlayerService playerService;
+    private PlayerUpdateService playerUpdateService;
 
-    private static UpdatePlayersResponse updated(String name) {
-        UpdatePlayersResponse response = new UpdatePlayersResponse();
-        response.setPlayersUpdated(List.of(new Player(name)));
-        response.setNumPlayersUpdated(1);
-        return response;
+    private static UpdateStatus queued(int playerId, boolean force) {
+        return new UpdateStatus(playerId, State.QUEUED, force, Instant.parse("2026-12-03T07:40:00Z"), null, null, null);
     }
 
     @Test
@@ -67,60 +66,67 @@ public class PlayerViewControllerTest {
 
         mockMvc.perform(get("/players"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("action=\"/players/16/update\"")))
+                .andExpect(content().string(containsString("data-update-url=\"/players/16/update\"")))
+                .andExpect(content().string(containsString("data-update-url=\"/players/16/update?force=true\"")))
                 .andExpect(content().string(containsString("Update now")))
-                .andExpect(content().string(containsString("name=\"force\" value=\"true\"")))
-                .andExpect(content().string(containsString("name=\"_csrf\"")));
+                .andExpect(content().string(containsString("data-csrf-token=")))
+                .andExpect(content().string(containsString("data-status-url=\"/players/update-status\"")));
     }
 
     @Test
     @WithMockUser
-    public void updatePlayer_newMatch_updatesAndRedirectsWithMessage() throws Exception {
-        when(playerService.updateDataForPlayer(16, false)).thenReturn(updated("Amy Sayer"));
+    public void updatePlayer_started_returnsAcceptedWithoutWaiting() throws Exception {
+        when(playerUpdateService.start(16, false)).thenReturn(true);
+        when(playerUpdateService.getStatus(16)).thenReturn(queued(16, false));
 
         mockMvc.perform(post("/players/16/update").with(csrf()))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/players"))
-                .andExpect(flash().attribute("message", "Amy Sayer updated: new match found, see Review Drafts"))
-                .andExpect(flash().attribute("messageType", "success"));
-        verify(playerService).updateDataForPlayer(16, false);
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.playerId").value(16))
+                .andExpect(jsonPath("$.state").value("QUEUED"))
+                .andExpect(jsonPath("$.force").value(false));
+        verify(playerUpdateService).start(16, false);
     }
 
     @Test
     @WithMockUser
     public void updatePlayer_force_passedThrough() throws Exception {
-        when(playerService.updateDataForPlayer(16, true)).thenReturn(updated("Amy Sayer"));
+        when(playerUpdateService.start(16, true)).thenReturn(true);
+        when(playerUpdateService.getStatus(16)).thenReturn(queued(16, true));
 
         mockMvc.perform(post("/players/16/update").param("force", "true").with(csrf()))
-                .andExpect(flash().attribute("message", "Amy Sayer updated: latest match checked again, see Review Drafts"));
-        verify(playerService).updateDataForPlayer(16, true);
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.force").value(true));
+        verify(playerUpdateService).start(16, true);
     }
 
     @Test
     @WithMockUser
-    public void updatePlayer_noNewMatch_saysSo() throws Exception {
-        when(playerService.updateDataForPlayer(16, false)).thenReturn(new UpdatePlayersResponse());
+    public void updatePlayer_alreadyRunning_conflict() throws Exception {
+        when(playerUpdateService.start(16, false)).thenReturn(false);
+        when(playerUpdateService.getStatus(16)).thenReturn(new UpdateStatus(16, State.RUNNING, false, Instant.now(), null, null, null));
 
         mockMvc.perform(post("/players/16/update").with(csrf()))
-                .andExpect(flash().attribute("message", "Player 16: no new match since the last check"));
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.state").value("RUNNING"));
     }
 
     @Test
     @WithMockUser
-    public void updatePlayer_failure_showsError() throws Exception {
-        when(playerService.updateDataForPlayer(99, false)).thenThrow(new RuntimeException("Player name not found"));
+    public void updateStatuses_keyedByPlayerId() throws Exception {
+        when(playerUpdateService.getStatuses()).thenReturn(Map.of(16,
+                new UpdateStatus(16, State.DONE, false, Instant.now(), Instant.now(), 1, null)));
 
-        mockMvc.perform(post("/players/99/update").with(csrf()))
-                .andExpect(redirectedUrl("/players"))
-                .andExpect(flash().attribute("message", "Updating player 99 failed - Player name not found"))
-                .andExpect(flash().attribute("messageType", "error"));
+        mockMvc.perform(get("/players/update-status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$['16'].state").value("DONE"))
+                .andExpect(jsonPath("$['16'].playersUpdated").value(1));
     }
 
     @Test
     public void updatePlayer_notSignedIn_rejected() throws Exception {
         mockMvc.perform(post("/players/16/update").with(csrf()))
                 .andExpect(status().is4xxClientError());
-        verify(playerService, never()).updateDataForPlayer(anyInt(), anyBoolean());
+        verify(playerUpdateService, never()).start(anyInt(), anyBoolean());
     }
 
     @Test
@@ -128,6 +134,6 @@ public class PlayerViewControllerTest {
     public void updatePlayer_withoutCsrfToken_rejected() throws Exception {
         mockMvc.perform(post("/players/16/update"))
                 .andExpect(status().isForbidden());
-        verify(playerService, never()).updateDataForPlayer(anyInt(), anyBoolean());
+        verify(playerUpdateService, never()).start(anyInt(), anyBoolean());
     }
 }

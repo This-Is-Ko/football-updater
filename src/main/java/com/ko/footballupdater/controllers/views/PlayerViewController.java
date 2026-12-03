@@ -1,12 +1,12 @@
 package com.ko.footballupdater.controllers.views;
 
 import com.ko.footballupdater.models.form.PlayersDto;
-import com.ko.footballupdater.responses.UpdatePlayersResponse;
-import com.ko.footballupdater.services.PlayerService;
+import com.ko.footballupdater.services.PlayerUpdateService;
 import com.ko.footballupdater.services.PlayerViewService;
-import com.ko.footballupdater.utils.MessageType;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -14,7 +14,9 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.springframework.web.bind.annotation.ResponseBody;
+
+import java.util.Map;
 
 @Slf4j
 @Controller
@@ -25,7 +27,7 @@ public class PlayerViewController {
     private PlayerViewService playerViewService;
 
     @Autowired
-    private PlayerService playerService;
+    private PlayerUpdateService playerUpdateService;
 
     /**
      * Display all players
@@ -40,35 +42,24 @@ public class PlayerViewController {
     }
 
     /**
-     * Check the player's latest match now instead of waiting for the scheduled update. A new match creates a
-     * draft as usual. With force, the latest match is parsed again even if it was already checked.
+     * Start checking the player's latest match in the background instead of waiting for the scheduled update.
+     * A new match creates a draft as usual. With force, the latest match is parsed again even if it was already checked.
+     * @return the player's update status, 202 if started or 409 if an update for them is already queued or running
      */
     @PostMapping("/{playerId}/update")
-    public String updatePlayer(@PathVariable("playerId") Integer playerId,
-                               @RequestParam(value = "force", defaultValue = "false") boolean force,
-                               RedirectAttributes redirectAttributes) {
-        try {
-            UpdatePlayersResponse response = playerService.updateDataForPlayer(playerId, force);
-            if (response.getNumPlayersUpdated() > 0) {
-                String name = response.getPlayersUpdated() != null && !response.getPlayersUpdated().isEmpty()
-                        ? response.getPlayersUpdated().get(0).getName() : "Player " + playerId;
-                addMessage(redirectAttributes, name + " updated: " + (force ? "latest match checked again" : "new match found")
-                        + ", see Review Drafts", MessageType.SUCCESS);
-            } else {
-                addMessage(redirectAttributes, "Player " + playerId + ": no new match" + (force ? " data" : " since the last check"), MessageType.SUCCESS);
-            }
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            addMessage(redirectAttributes, "Updating player " + playerId + " was interrupted", MessageType.ERROR);
-        } catch (Exception ex) {
-            log.atWarn().setMessage("Updating player from the players page failed").setCause(ex).addKeyValue("playerId", playerId).log();
-            addMessage(redirectAttributes, "Updating player " + playerId + " failed - " + ex.getMessage(), MessageType.ERROR);
-        }
-        return "redirect:/players";
+    @ResponseBody
+    public ResponseEntity<PlayerUpdateService.UpdateStatus> updatePlayer(@PathVariable("playerId") Integer playerId,
+                                                                         @RequestParam(value = "force", defaultValue = "false") boolean force) {
+        boolean started = playerUpdateService.start(playerId, force);
+        return ResponseEntity.status(started ? HttpStatus.ACCEPTED : HttpStatus.CONFLICT).body(playerUpdateService.getStatus(playerId));
     }
 
-    private void addMessage(RedirectAttributes redirectAttributes, String message, MessageType messageType) {
-        redirectAttributes.addFlashAttribute("message", message);
-        redirectAttributes.addFlashAttribute("messageType", messageType.getType());
+    /**
+     * Latest Players page update for each player, keyed by player id
+     */
+    @GetMapping("/update-status")
+    @ResponseBody
+    public Map<Integer, PlayerUpdateService.UpdateStatus> updateStatuses() {
+        return playerUpdateService.getStatuses();
     }
 }
