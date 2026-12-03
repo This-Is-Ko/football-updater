@@ -10,7 +10,7 @@ The custom image generator allows custom backgrounds to be inserted and select w
 
 Previously hosted on an EC2 instance, players/teams to check are stored in RDS MySQL database and configured with an external cron job to run at scheduled times.
 
-Currently hosted on a server and deployed in a docker container with data stored in aiven.io MySQL database.
+Currently self-hosted with docker compose (app, MySQL, face sidecar and web-fetcher).
 
 An email notification is also sent to the configured email when new posts are generated.
 
@@ -65,11 +65,8 @@ Post Version
     IG_POST_ACCOUNT_NAME
     IG_POST_DEFAULT_HASHTAGS
 
-Stat Image generator
+Stat Image generator (paths fixed to /input and /output; override image.generator.* in a local profile)
     
-    IMAGE_GENERATOR_ENABLED
-    IMAGE_GENERATOR_INPUT_PATH
-    IMAGE_GENERATOR_OUTPUT_PATH
     IMAGE_GENERATOR_GENERIC_BASE_IMAGE_FILE
 
 Mailer
@@ -115,7 +112,7 @@ The player data update can still be triggered manually with `GET /api/player/dat
 LLM editor and caption agents (optional)
 
     LLM_ENABLED - Optional, default false
-    ANTHROPIC_API_KEY
+    ANTHROPIC_API_KEY - read from the environment by the Anthropic SDK (only for LLM_PROVIDER=anthropic)
     LLM_MODEL - Optional, default claude-sonnet-5-5
     LLM_MAX_POSTS_PER_RUN - Optional, default 10
     LLM_CAPTION_EXAMPLES_LOCATION - Optional, default classpath:llm/caption-examples.txt
@@ -200,7 +197,6 @@ search also needs the Instagram Public Content Access feature. Create the table 
 
 Face matching (PHOTO_MATCHER=FACE_SIDECAR)
 
-    FACE_SIDECAR_URL - Optional, default http://localhost:8001
     FACE_MODEL_PACK - Optional, default buffalo_l. Must match the sidecar's model; embeddings are stored per model
     FACE_SIDECAR_CONNECT_TIMEOUT_MILLIS - Optional, default 2000
     FACE_SIDECAR_READ_TIMEOUT_MILLIS - Optional, default 15000
@@ -241,8 +237,8 @@ Fetch proxy for blocked data sources (optional)
 
 Sofascore returns 403 to requests from Java or curl, whatever headers are sent, because it checks the TLS fingerprint.
 `web-fetcher/` is a small stateless Python service that makes the request with curl_cffi, using a real browser's TLS
-fingerprint, and passes the body and status back. It only fetches hosts in its ALLOWED_HOSTS. Enable it with
-`COMPOSE_PROFILES=fetcher` and `FETCH_PROXY_URL=http://web-fetcher:8002` in stack.env. No port is published.
+fingerprint, and passes the body and status back. It only fetches hosts in its ALLOWED_HOSTS. It always runs in
+compose; use it by setting `FETCH_PROXY_URL=http://web-fetcher:8002` in stack.env. No port is published.
 
 Approve from your phone (optional)
 

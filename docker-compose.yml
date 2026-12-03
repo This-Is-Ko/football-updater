@@ -1,9 +1,5 @@
 # Football updater prod stack: tunnel + app + MySQL + face sidecar.
-# Optional services are behind compose profiles and off by default:
-#   tunnel - cloudflared (COMPOSE_PROFILES=tunnel)
-#   face   - face-sidecar (COMPOSE_PROFILES=face)
-#   fetcher - web-fetcher (COMPOSE_PROFILES=fetcher, plus FETCH_PROXY_URL=http://web-fetcher:8002 in stack.env)
-#   Combine with commas, e.g. COMPOSE_PROFILES=fetcher,face
+# face-sidecar and web-fetcher always run. The tunnel is off unless COMPOSE_PROFILES=tunnel.
 # Secrets (TUNNEL_TOKEN, DB_PASSWORD, DB_ROOT_PASSWORD, app secrets) live in stack.env only.
 networks:
   custom_network:
@@ -39,8 +35,6 @@ services:
       - "${HOST_DIR}/footballupdater/data:/data"
       - "${HOST_DIR}/footballupdater/config:/config"
       - "${HOST_DIR}/footballupdater/output:/output"
-      # /cert only held the Aiven CA; drop it after cutover if nothing else uses it
-      - "${HOST_DIR}/footballupdater/cert:/cert"
     env_file:
       - stack.env
     environment:
@@ -49,9 +43,8 @@ services:
       SPRING_DATASOURCE_NAME: db_football_updater
       SPRING_DATASOURCE_USERNAME: fu_app
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
-      FACE_SIDECAR_URL: http://face-sidecar:8001
       # FETCH_PROXY_URL comes from stack.env (not set here: an empty value would override it).
-      # Unset = fetch Sofascore directly; http://web-fetcher:8002 with the fetcher profile on.
+      # Set it to http://web-fetcher:8002 to fetch Sofascore through the web-fetcher.
     ports:
       - "8081:8081"                        # LAN access to the dashboard; no tunnel while off public
     depends_on:
@@ -63,7 +56,7 @@ services:
       - custom_network
 
   mysql:
-    image: mysql:8.0                       # match Aiven's major version
+    image: mysql:8.0
     container_name: footballupdater-mysql
     command: >
       --innodb-buffer-pool-size=256M
@@ -88,8 +81,7 @@ services:
       - custom_network
 
   face-sidecar:
-    # Off by default; image must be built and pushed first. Enable with COMPOSE_PROFILES=face (plus PHOTO_MATCHER=FACE_SIDECAR).
-    profiles: ["face"]
+    # Used when PHOTO_MATCHER=FACE_SIDECAR.
     image: kobo67/true-shuffle:face-sidecar   # built from face-sidecar/ in PR #38 and pushed
     build: ./face-sidecar
     container_name: face-sidecar
@@ -105,8 +97,7 @@ services:
 
   web-fetcher:
     # Fetches Sofascore with a browser TLS fingerprint (curl_cffi); Sofascore returns 403 to Java/curl.
-    # Off by default. Enable with COMPOSE_PROFILES=fetcher and FETCH_PROXY_URL=http://web-fetcher:8002.
-    profiles: ["fetcher"]
+    # Used when FETCH_PROXY_URL=http://web-fetcher:8002.
     image: kobo67/true-shuffle:web-fetcher
     build: ./web-fetcher
     container_name: web-fetcher
