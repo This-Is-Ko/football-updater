@@ -33,6 +33,12 @@ public class VisionQaService {
 
     static final int MAX_IMAGES = 10;
 
+    /** Longest issue detail kept; longer ones are cut at a word and end with an ellipsis. */
+    static final int MAX_DETAIL_LENGTH = 1000;
+
+    /** Size of the posts.qa_issues column (VARCHAR(4000) in photo_pipeline.sql). */
+    static final int MAX_STORED_LENGTH = 4000;
+
     static final String SYSTEM_PROMPT = """
             You check Instagram posts for a football stats account before a human reviewer publishes them.
             You get the post's images in order (image 1 is the first slide) and its caption and stats.
@@ -43,6 +49,8 @@ public class VisionQaService {
             - LOW_QUALITY: blurry, pixelated or badly stretched images.
             - WATERMARK: a visible watermark or another publisher's logo.
             - OTHER: anything else a reviewer must see before publishing.
+            Do not judge the player's age, how old the photo is, or whether the player looks like the named player.
+            Keep each issue's detail to one or two short sentences: say what is wrong and where.
             Set pass to true only when there are no issues.
             """;
 
@@ -97,6 +105,17 @@ public class VisionQaService {
     }
 
     static List<QaIssue> normalise(QaVerdict verdict) {
+        List<QaIssue> issues = normalise(verdict, MAX_DETAIL_LENGTH);
+        int stored = jsonLength(issues);
+        if (stored > MAX_STORED_LENGTH) {
+            // The qa_issues column is VARCHAR(4000): share the room between the issues instead of failing the save.
+            int perIssue = Math.max(80, MAX_DETAIL_LENGTH * (MAX_STORED_LENGTH - 200) / stored);
+            issues = normalise(verdict, perIssue);
+        }
+        return issues;
+    }
+
+    private static List<QaIssue> normalise(QaVerdict verdict, int maxDetailLength) {
         List<QaIssue> issues = new ArrayList<>();
         if (verdict == null || verdict.issues() == null) {
             return issues;
@@ -105,13 +124,27 @@ public class VisionQaService {
             if (issue == null) {
                 continue;
             }
-            String detail = issue.detail() != null ? issue.detail().trim() : "";
-            if (detail.length() > 300) {
-                detail = detail.substring(0, 300);
-            }
+            String detail = shorten(issue.detail() != null ? issue.detail().trim() : "", maxDetailLength);
             issues.add(new QaIssue(issue.type() != null ? issue.type() : QaIssueType.OTHER, detail));
         }
         return issues;
+    }
+
+    /** Cuts text longer than maxLength at the last word that fits and adds an ellipsis. */
+    static String shorten(String text, int maxLength) {
+        if (text.length() <= maxLength) {
+            return text;
+        }
+        int cut = text.lastIndexOf(' ', maxLength - 1);
+        return text.substring(0, cut > maxLength / 2 ? cut : maxLength - 1).trim() + "…";
+    }
+
+    private static int jsonLength(List<QaIssue> issues) {
+        try {
+            return OBJECT_MAPPER.writeValueAsString(issues).length();
+        } catch (Exception ex) {
+            return 0;
+        }
     }
 
     private static void clear(Post post) {
