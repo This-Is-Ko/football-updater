@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * Checks a draft's rendered images and caption with the vision model and stores the verdict on the post.
@@ -51,11 +52,15 @@ public class VisionQaService {
             - WATERMARK: a visible watermark or another publisher's logo.
             - OTHER: anything else a reviewer must see before publishing.
             Do not judge the player's age, how old the photo is, or whether the player looks like the named player.
+            Do not judge hashtags, team nicknames or @mentions: the account sets them for each team.
+            Only report a caption mismatch when the images or the stats you were given contradict it, not from your own knowledge.
             Keep each issue's detail to one or two short sentences: say what is wrong and where.
             Set pass to true only when there are no issues.
             """;
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+
+    private static final Pattern HASHTAG_PATTERN = Pattern.compile("#[\\p{L}\\p{N}_]+");
 
     @Autowired
     private LlmClient llmClient;
@@ -93,7 +98,7 @@ public class VisionQaService {
             }
             Map<String, Object> postData = PostPromptFormatter.describePost(post, true);
             postData.remove("isNew");
-            postData.put("caption", post.getCaption());
+            postData.put("caption", withoutHashtags(post.getCaption()));
             String userPrompt = "Check this post. There are " + images.size() + " images.\n" + PostPromptFormatter.toJson(postData);
 
             QaVerdict verdict = llmClient.generateStructured(llmProperties.getVisionModel(), SYSTEM_PROMPT, userPrompt, images, QaVerdict.class);
@@ -108,6 +113,17 @@ public class VisionQaService {
             clear(post);
             post.setQaStage(StageStatus.FAILED, "QA call failed: " + ex.getMessage());
         }
+    }
+
+    /**
+     * The caption without its hashtags. They come from the team's configured hashtags, not from the stats,
+     * so QA has nothing to check them against and only guesses (e.g. it called #tillies a club nickname).
+     */
+    public static String withoutHashtags(String caption) {
+        if (caption == null) {
+            return null;
+        }
+        return HASHTAG_PATTERN.matcher(caption).replaceAll("").replaceAll("[ \\t]+\\n", "\n").replaceAll("[ \\t]{2,}", " ").strip();
     }
 
     static List<QaIssue> normalise(QaVerdict verdict) {
