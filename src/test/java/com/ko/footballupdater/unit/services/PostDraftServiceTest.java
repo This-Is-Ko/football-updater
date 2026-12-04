@@ -21,6 +21,7 @@ import com.ko.footballupdater.models.CaptionSource;
 import com.ko.footballupdater.models.DraftStatus;
 import com.ko.footballupdater.models.Post;
 import com.ko.footballupdater.models.PostType;
+import com.ko.footballupdater.models.StageStatus;
 import com.ko.footballupdater.models.form.StatisticEntryGenerateDto;
 import com.ko.footballupdater.repositories.PostRepository;
 import com.ko.footballupdater.services.AmazonS3Service;
@@ -41,6 +42,8 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -48,6 +51,8 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -133,6 +138,10 @@ public class PostDraftServiceTest {
         assertTrue(post1.getImagesFileNames().isEmpty());
 
         assertEquals(PostType.STANDOUT_STATS_POST, post1.getPostType());
+        assertEquals(StageStatus.DONE, post1.getPhotoStatus());
+        assertEquals("no photo found, used the player base image", post1.getPhotoNote());
+        assertEquals(StageStatus.SKIPPED, post2.getPhotoStatus());
+        assertEquals("not a standout pick", post2.getPhotoNote());
         assertEquals(DraftStatus.PENDING_REVIEW, post1.getDraftStatus());
         assertEquals("llm caption", post1.getCaption());
         assertEquals(CaptionSource.LLM, post1.getCaptionSource());
@@ -142,8 +151,8 @@ public class PostDraftServiceTest {
 
         assertEquals(PostType.ALL_STAT_POST, post2.getPostType());
         assertEquals(CaptionSource.TEMPLATE, post2.getCaptionSource());
-        verify(postRepository).save(post1);
-        verify(postRepository).save(post2);
+        verify(postRepository, atLeastOnce()).save(post1);
+        verify(postRepository, atLeastOnce()).save(post2);
     }
 
     @Test
@@ -156,7 +165,7 @@ public class PostDraftServiceTest {
         assertTrue(post1.getLlmReason().startsWith("Skipped by editor"));
         verify(captionAgent, never()).generateCaption(any(), anyList(), anyString(), any());
         verify(imageGeneratorService, never()).generateStandoutStatsImage(any(), anyList(), any(), anyBoolean());
-        verify(postRepository).save(post1);
+        verify(postRepository, atLeastOnce()).save(post1);
     }
 
     @Test
@@ -171,7 +180,7 @@ public class PostDraftServiceTest {
         assertEquals(PostType.ALL_STAT_POST, post1.getPostType());
         assertTrue(post1.getLlmReason().contains("standout image not generated"));
         assertEquals(DraftStatus.PENDING_REVIEW, post1.getDraftStatus());
-        verify(postRepository).save(post1);
+        verify(postRepository, atLeastOnce()).save(post1);
     }
 
     @Test
@@ -275,5 +284,144 @@ public class PostDraftServiceTest {
 
         assertTrue(post1.getLlmReason().contains("suggested for a summary post"));
         assertTrue(post1.getLlmReason().contains("Summary group suggestion 'Northfield': posts 1, 3"));
+    }
+
+    private static String stages(Post post) {
+        return post.getEditorStatus() + "/" + post.getPhotoStatus() + "/" + post.getCaptionStatus() + "/" + post.getQaStatus();
+    }
+
+    @Test
+    public void processNewPosts_savesStagesPendingFirstThenEachStageAsItRuns() {
+        List<String> saved = new ArrayList<>();
+        doAnswer(invocation -> {
+            saved.add(stages(invocation.getArgument(0)));
+            return invocation.getArgument(0);
+        }).when(postRepository).save(any());
+        givenDecisions(new ValidatedEditorDecision(1, true, EditorPostType.ALL_STAT, List.of(), "Solid", true));
+        when(captionAgent.generateCaption(any(), anyList(), anyString(), any())).thenReturn(new CaptionAgent.CaptionResult("llm caption", CaptionSource.LLM));
+        doAnswer(invocation -> {
+            Post post = invocation.getArgument(0);
+            post.setQaPassed(true);
+            post.setQaStage(StageStatus.DONE, null);
+            return null;
+        }).when(visionQaService).review(any());
+
+        postDraftService.processNewPosts(List.of(post1));
+
+        // Visible in the queue before the editor answers, with nothing done yet
+        assertEquals("RUNNING/PENDING/PENDING/PENDING", saved.get(0));
+        assertEquals(DraftStatus.PENDING_REVIEW, post1.getDraftStatus());
+        assertTrue(saved.contains("DONE/SKIPPED/RUNNING/PENDING"), saved.toString());
+        assertTrue(saved.contains("DONE/SKIPPED/DONE/RUNNING"), saved.toString());
+        assertEquals("DONE/SKIPPED/DONE/DONE", saved.get(saved.size() - 1));
+        assertFalse(post1.isProcessing());
+        assertEquals("Ready", post1.getDraftStateBadge().text());
+    }
+
+    @Test
+    public void processNewPosts_llmDisabled_stagesSkippedWithReason() {
+        when(llmClient.isEnabled()).thenReturn(false);
+        givenDecisions(new ValidatedEditorDecision(1, true, EditorPostType.ALL_STAT, List.of(), "Rule-based: no standout stats",
+                false, "LLM is off", false));
+
+        postDraftService.processNewPosts(List.of(post1));
+
+        assertEquals(StageStatus.SKIPPED, post1.getEditorStatus());
+        assertEquals("LLM is off, rule-based pick", post1.getEditorNote());
+        assertEquals(StageStatus.SKIPPED, post1.getCaptionStatus());
+        assertEquals("LLM is off", post1.getCaptionNote());
+        assertEquals(StageStatus.SKIPPED, post1.getQaStatus());
+        assertEquals("LLM is off", post1.getQaNote());
+        assertFalse(post1.isProcessing());
+    }
+
+    @Test
+    public void processNewPosts_editorLlmFailed_editorShownAsFallback() {
+        givenDecisions(new ValidatedEditorDecision(1, true, EditorPostType.ALL_STAT, List.of(), "Rule-based: no standout stats",
+                false, "LLM call failed: timeout", true));
+        when(captionAgent.generateCaption(any(), anyList(), anyString(), any())).thenReturn(new CaptionAgent.CaptionResult("c", CaptionSource.LLM));
+
+        postDraftService.processNewPosts(List.of(post1));
+
+        assertEquals(StageStatus.FALLBACK, post1.getEditorStatus());
+        assertEquals("LLM call failed: timeout, rule-based pick", post1.getEditorNote());
+    }
+
+    @Test
+    public void processNewPosts_overCaptionLimit_captionSkippedWithLimit() {
+        when(llmProperties.getMaxPostsPerRun()).thenReturn(1);
+        givenDecisions(
+                new ValidatedEditorDecision(1, true, EditorPostType.ALL_STAT, List.of(), "Solid", true),
+                new ValidatedEditorDecision(2, true, EditorPostType.ALL_STAT, List.of(), "Solid", true));
+        when(captionAgent.generateCaption(any(), anyList(), anyString(), any())).thenReturn(new CaptionAgent.CaptionResult("c", CaptionSource.LLM));
+
+        postDraftService.processNewPosts(List.of(post1, post2));
+
+        assertEquals(StageStatus.DONE, post1.getCaptionStatus());
+        assertEquals(StageStatus.SKIPPED, post2.getCaptionStatus());
+        assertEquals("over the LLM per-run limit (1)", post2.getCaptionNote());
+    }
+
+    @Test
+    public void processNewPosts_captionTemplateFallback_shownWithReason() {
+        givenDecisions(new ValidatedEditorDecision(1, true, EditorPostType.ALL_STAT, List.of(), "Solid", true));
+        when(captionAgent.generateCaption(any(), anyList(), anyString(), any())).thenReturn(
+                new CaptionAgent.CaptionResult("template caption", CaptionSource.TEMPLATE, StageStatus.FALLBACK, "LLM call failed: rate limited"));
+
+        postDraftService.processNewPosts(List.of(post1));
+
+        assertEquals(StageStatus.FALLBACK, post1.getCaptionStatus());
+        assertEquals("LLM call failed: rate limited", post1.getCaptionNote());
+    }
+
+    @Test
+    public void processNewPosts_qaLeftUnfinished_markedFailed() {
+        givenDecisions(new ValidatedEditorDecision(1, true, EditorPostType.ALL_STAT, List.of(), "Solid", true));
+        when(captionAgent.generateCaption(any(), anyList(), anyString(), any())).thenReturn(new CaptionAgent.CaptionResult("c", CaptionSource.LLM));
+
+        postDraftService.processNewPosts(List.of(post1));
+
+        assertEquals(StageStatus.FAILED, post1.getQaStatus());
+        assertEquals("QA gave no result", post1.getQaNote());
+    }
+
+    @Test
+    public void processNewPosts_stageThrows_unfinishedStagesFailedAndDraftKept() {
+        givenDecisions(new ValidatedEditorDecision(1, true, EditorPostType.ALL_STAT, List.of(), "Solid", true));
+        when(captionAgent.generateCaption(any(), anyList(), anyString(), any())).thenThrow(new RuntimeException("boom"));
+
+        postDraftService.processNewPosts(List.of(post1));
+
+        assertEquals(StageStatus.DONE, post1.getEditorStatus());
+        assertEquals(StageStatus.FAILED, post1.getCaptionStatus());
+        assertEquals("draft preparation failed: boom", post1.getCaptionNote());
+        assertEquals(StageStatus.FAILED, post1.getQaStatus());
+        assertFalse(post1.isProcessing());
+        assertEquals(DraftStatus.PENDING_REVIEW, post1.getDraftStatus());
+        verify(postRepository, atLeastOnce()).save(post1);
+    }
+
+    @Test
+    public void processNewPosts_editorThrows_allStagesFailedSoNothingWaits() {
+        when(editorAgent.decide(anyList(), anyList())).thenThrow(new RuntimeException("editor down"));
+
+        assertThrows(RuntimeException.class, () -> postDraftService.processNewPosts(List.of(post1, post2)));
+
+        for (Post post : List.of(post1, post2)) {
+            assertEquals("FAILED/FAILED/FAILED/FAILED", stages(post));
+            assertEquals("draft preparation stopped early", post.getEditorNote());
+            assertFalse(post.isProcessing());
+        }
+    }
+
+    @Test
+    public void processNewPosts_excludedPost_remainingStagesSkipped() {
+        givenDecisions(new ValidatedEditorDecision(1, false, EditorPostType.ALL_STAT, List.of(), "Only 5 minutes", true));
+
+        postDraftService.processNewPosts(List.of(post1));
+
+        assertEquals("DONE/SKIPPED/SKIPPED/SKIPPED", stages(post1));
+        assertEquals("left out by the editor", post1.getCaptionNote());
+        assertEquals("Left out", post1.getStageBadges().get(0).text());
     }
 }

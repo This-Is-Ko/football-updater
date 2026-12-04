@@ -18,6 +18,7 @@ import com.ko.footballupdater.models.PhotoPermission;
 import com.ko.footballupdater.models.PhotoPermissionStatus;
 import com.ko.footballupdater.models.Post;
 import com.ko.footballupdater.models.PostType;
+import com.ko.footballupdater.models.StageStatus;
 import com.ko.footballupdater.models.form.StatisticEntryGenerateDto;
 import com.ko.footballupdater.photo.MatchResult;
 import com.ko.footballupdater.photo.PhotoPipelineService;
@@ -100,11 +101,32 @@ public class PostDraftService {
         if (newPosts == null || newPosts.isEmpty()) {
             return;
         }
+        // Drafts show in the review queue straight away, with every stage pending, and are saved as each stage moves
         for (Post post : newPosts) {
             post.setDraftStatus(DraftStatus.PENDING_REVIEW);
             post.setCaptionSource(CaptionSource.TEMPLATE);
+            post.setEditorStage(StageStatus.RUNNING, null);
+            post.setPhotoStage(StageStatus.PENDING, null);
+            post.setCaptionStage(StageStatus.PENDING, null);
+            post.setQaStage(StageStatus.PENDING, null);
+            save(post);
         }
 
+        Set<Integer> finished = new HashSet<>();
+        try {
+            prepareDrafts(newPosts, finished);
+        } finally {
+            // Nothing is left pending if preparing stopped early, so the reviewer isn't kept waiting
+            for (Post post : newPosts) {
+                if (!finished.contains(post.getId())) {
+                    failUnfinishedStages(post, "draft preparation stopped early");
+                    save(post);
+                }
+            }
+        }
+    }
+
+    private void prepareDrafts(List<Post> newPosts, Set<Integer> finished) {
         EditorResult editorResult = editorAgent.decide(newPosts, loadContextPosts(newPosts));
         Map<Integer, String> summaryNotes = summaryGroupNotes(editorResult.summaryGroups(), newPosts);
 
@@ -116,22 +138,33 @@ public class PostDraftService {
             try {
                 ValidatedEditorDecision decision = editorResult.decisions().get(post.getId());
                 if (decision == null) {
+                    post.setEditorStage(StageStatus.FAILED, "the editor gave no decision for this post");
+                    skipRemainingStages(post, "no editor decision");
+                    save(post);
+                    finished.add(post.getId());
                     continue;
                 }
+                setEditorStage(post, decision);
                 post.setFeaturedStats(new ArrayList<>(decision.featuredStats()));
                 StringBuilder reason = new StringBuilder(decision.reason() != null ? decision.reason() : "");
 
                 if (!decision.include()) {
                     post.setDraftStatus(DraftStatus.REJECTED);
                     post.setLlmReason(("Skipped by editor: " + reason).trim());
-                    postRepository.save(post);
+                    skipRemainingStages(post, "left out by the editor");
+                    save(post);
+                    finished.add(post.getId());
                     continue;
                 }
 
                 if (EditorPostType.STANDOUT.equals(decision.postType()) && !decision.featuredStats().isEmpty()) {
+                    post.setPhotoStage(StageStatus.RUNNING, null);
+                    save(post);
                     List<String> photoNotes = new ArrayList<>();
                     StandoutImageResult imageResult = generateStandoutImage(post, decision.featuredStats(), photoNotes);
-                    if (imageResult == StandoutImageResult.NOT_GENERATED) {
+                    setPhotoStage(post, imageResult, photoNotes);
+                    if (imageResult == StandoutImageResult.DISABLED || imageResult == StandoutImageResult.NO_STATS
+                            || imageResult == StandoutImageResult.NOT_GENERATED) {
                         reason.append(" (standout image not generated)");
                     } else if (imageResult == StandoutImageResult.SKIPPED_NO_PHOTO) {
                         reason.append(" (standout image skipped: no photo found and no player standout base image,"
@@ -146,27 +179,123 @@ public class PostDraftService {
                     }
                 } else if (EditorPostType.SUMMARY_MEMBER.equals(decision.postType())) {
                     reason.append(" (suggested for a summary post)");
+                    post.setPhotoStage(StageStatus.SKIPPED, "suggested for a summary post, no standout image");
+                } else {
+                    post.setPhotoStage(StageStatus.SKIPPED, EditorPostType.STANDOUT.equals(decision.postType())
+                            ? "no featured stats for a standout image" : "not a standout pick");
                 }
                 if (summaryNotes.containsKey(post.getId())) {
                     reason.append(" ").append(summaryNotes.get(post.getId()));
                 }
                 post.setLlmReason(truncate(reason.toString().trim(), 2000));
 
-                if (llmEnabled && captionsGenerated < llmProperties.getMaxPostsPerRun()) {
+                if (!llmEnabled) {
+                    post.setCaptionStage(StageStatus.SKIPPED, "LLM is off");
+                } else if (captionsGenerated >= llmProperties.getMaxPostsPerRun()) {
+                    post.setCaptionStage(StageStatus.SKIPPED, "over the LLM per-run limit (" + llmProperties.getMaxPostsPerRun() + ")");
+                } else {
+                    post.setCaptionStage(StageStatus.RUNNING, null);
+                    save(post);
                     String hashtagSuffix = postHelper.generateCaptionHashtagSuffix(post, instagramPostProperies.getDefaultHashtags());
                     CaptionAgent.CaptionResult captionResult = captionAgent.generateCaption(post, decision.featuredStats(), hashtagSuffix, knownNames);
                     post.setCaption(captionResult.caption());
                     post.setCaptionSource(captionResult.source());
+                    post.setCaptionStage(captionResult.stage(), captionResult.note());
                     captionsGenerated++;
                 }
                 // Flags problems for the reviewer only, skipped when the LLM is disabled
                 if (llmEnabled) {
+                    post.setQaStage(StageStatus.RUNNING, null);
+                    save(post);
                     visionQaService.review(post);
+                    if (post.getQaStatus() == null || post.getQaStatus().isUnfinished()) {
+                        post.setQaStage(StageStatus.FAILED, "QA gave no result");
+                    }
+                } else {
+                    post.setQaStage(StageStatus.SKIPPED, "LLM is off");
                 }
                 postRepository.save(post);
+                finished.add(post.getId());
             } catch (Exception ex) {
                 log.atWarn().setMessage("Unable to prepare draft, keeping template caption").setCause(ex).addKeyValue("postId", post.getId()).log();
+                failUnfinishedStages(post, "draft preparation failed: " + ex.getMessage());
+                save(post);
+                finished.add(post.getId());
             }
+        }
+    }
+
+    private static void setEditorStage(Post post, ValidatedEditorDecision decision) {
+        if (decision.fromLlm()) {
+            post.setEditorStage(StageStatus.DONE, null);
+        } else {
+            String why = decision.fallbackReason() != null ? decision.fallbackReason() : "LLM didn't decide";
+            post.setEditorStage(decision.llmFailed() ? StageStatus.FALLBACK : StageStatus.SKIPPED, why + ", rule-based pick");
+        }
+    }
+
+    private static void setPhotoStage(Post post, StandoutImageResult result, List<String> photoNotes) {
+        String problem = photoNotes.stream()
+                .filter(note -> note.startsWith("Photo search failed") || note.startsWith("Unable to draw"))
+                .findFirst().orElse(null);
+        switch (result) {
+            case DISABLED -> post.setPhotoStage(StageStatus.SKIPPED, "image generation is off");
+            case NO_STATS -> post.setPhotoStage(StageStatus.SKIPPED, "none of the featured stats can be drawn");
+            case NOT_GENERATED -> post.setPhotoStage(StageStatus.FAILED, "the standout image could not be generated"
+                    + (problem != null ? " (" + problem + ")" : ""));
+            case GENERATED_WITH_PHOTO -> {
+                // renderStandout already recorded where the photo came from
+            }
+            case GENERATED -> {
+                if (problem != null) {
+                    post.setPhotoStage(StageStatus.FALLBACK, problem + ", used the player base image");
+                } else {
+                    post.setPhotoStage(StageStatus.DONE, "no photo found, used the player base image");
+                }
+            }
+            case SKIPPED_NO_PHOTO -> {
+                String why = problem != null ? problem : "no photo found";
+                post.setPhotoStage(problem != null ? StageStatus.FAILED : StageStatus.DONE,
+                        why + " and no player base image, add one with \"Use photo URL\"");
+            }
+        }
+    }
+
+    /**
+     * Marks the photo, caption and QA stages skipped, for drafts that won't get them.
+     */
+    private static void skipRemainingStages(Post post, String why) {
+        post.setPhotoStage(StageStatus.SKIPPED, why);
+        post.setCaptionStage(StageStatus.SKIPPED, why);
+        post.setQaStage(StageStatus.SKIPPED, why);
+    }
+
+    /**
+     * Marks every pending or running stage failed, so a draft never looks like it is still being prepared.
+     */
+    public static void failUnfinishedStages(Post post, String why) {
+        if (post.getEditorStatus() != null && post.getEditorStatus().isUnfinished()) {
+            post.setEditorStage(StageStatus.FAILED, why);
+        }
+        if (post.getPhotoStatus() != null && post.getPhotoStatus().isUnfinished()) {
+            post.setPhotoStage(StageStatus.FAILED, why);
+        }
+        if (post.getCaptionStatus() != null && post.getCaptionStatus().isUnfinished()) {
+            post.setCaptionStage(StageStatus.FAILED, why);
+        }
+        if (post.getQaStatus() != null && post.getQaStatus().isUnfinished()) {
+            post.setQaStage(StageStatus.FAILED, why);
+        }
+    }
+
+    /**
+     * Saves a stage change so the review page shows it. A failed save only loses the progress update.
+     */
+    private void save(Post post) {
+        try {
+            postRepository.save(post);
+        } catch (Exception ex) {
+            log.atWarn().setMessage("Unable to save draft stage").setCause(ex).addKeyValue("postId", post.getId()).log();
         }
     }
 
@@ -205,6 +334,8 @@ public class PostDraftService {
     }
 
     enum StandoutImageResult {
+        DISABLED,
+        NO_STATS,
         GENERATED,
         GENERATED_WITH_PHOTO,
         SKIPPED_NO_PHOTO,
@@ -220,11 +351,11 @@ public class PostDraftService {
      */
     StandoutImageResult generateStandoutImage(Post post, List<String> featuredStats, List<String> photoNotes) {
         if (!imageGeneratorProperties.isEnabled()) {
-            return StandoutImageResult.NOT_GENERATED;
+            return StandoutImageResult.DISABLED;
         }
         List<StatisticEntryGenerateDto> selectedStats = selectedStats(post, featuredStats);
         if (selectedStats.isEmpty()) {
-            return StandoutImageResult.NOT_GENERATED;
+            return StandoutImageResult.NO_STATS;
         }
         // A photo from the configured photo sources, if one passes the matcher (none by default)
         Optional<PhotoPipelineService.SelectedPhoto> photo = Optional.empty();
@@ -288,6 +419,7 @@ public class PostDraftService {
         // Photos from ASK_FIRST accounts or hashtags block approval until the owner says yes
         post.setPhotoPermissionStatus(PhotoPermission.ASK_FIRST.equals(photo.candidate().permission()) ? PhotoPermissionStatus.PENDING : null);
         applyMatchResult(post, photo.matchResult());
+        post.setPhotoStage(StageStatus.DONE, "photo from " + (post.getPhotoSourceName() != null ? post.getPhotoSourceName() : "an unknown source"));
     }
 
     /**

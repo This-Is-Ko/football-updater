@@ -8,6 +8,7 @@ import com.ko.footballupdater.llm.models.QaIssue;
 import com.ko.footballupdater.llm.models.QaIssueType;
 import com.ko.footballupdater.llm.models.QaVerdict;
 import com.ko.footballupdater.models.Post;
+import com.ko.footballupdater.models.StageStatus;
 import com.ko.footballupdater.photo.ImageFetcher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -139,6 +140,8 @@ public class VisionQaServiceTest {
 
         assertTrue(post.getQaPassed());
         assertTrue(post.getQaIssueList().isEmpty());
+        assertEquals(StageStatus.DONE, post.getQaStatus());
+        assertNull(post.getQaNote());
     }
 
     @Test
@@ -183,6 +186,33 @@ public class VisionQaServiceTest {
 
         assertNull(post.getQaPassed());
         assertNull(post.getQaIssues());
+        // A failed call is shown as failed, not as "not run"
+        assertEquals(StageStatus.FAILED, post.getQaStatus());
+        assertEquals("QA call failed: overloaded", post.getQaNote());
+    }
+
+    @Test
+    public void review_noImages_skippedWithReason() {
+        post.setImagesUrls(new ArrayList<>());
+
+        visionQaService.review(post);
+
+        assertTrue(llmClient.calls.isEmpty());
+        assertEquals(StageStatus.SKIPPED, post.getQaStatus());
+        assertEquals("no images to check", post.getQaNote());
+    }
+
+    @Test
+    public void review_visionDisabled_skippedWithReason() {
+        LlmProperties properties = new LlmProperties();
+        properties.setVisionEnabled(false);
+        ReflectionTestUtils.setField(visionQaService, "llmProperties", properties);
+
+        visionQaService.review(post);
+
+        assertTrue(llmClient.calls.isEmpty());
+        assertEquals(StageStatus.SKIPPED, post.getQaStatus());
+        assertTrue(post.getQaNote().startsWith("vision is off"), post.getQaNote());
     }
 
     @Test
@@ -193,6 +223,8 @@ public class VisionQaServiceTest {
 
         assertTrue(llmClient.calls.isEmpty());
         assertNull(post.getQaPassed());
+        assertEquals(StageStatus.SKIPPED, post.getQaStatus());
+        assertEquals("LLM is off", post.getQaNote());
     }
 
     @Test

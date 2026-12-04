@@ -58,6 +58,8 @@ public class EditorAgentTest {
         assertEquals(List.of("goals", "assists", "passesSuccessPercentage", "passesAttempted"), result.decisions().get(1).featuredStats());
         assertEquals(EditorPostType.ALL_STAT, result.decisions().get(2).postType());
         assertTrue(result.decisions().values().stream().allMatch(d -> d.include() && !d.fromLlm()));
+        // Not asked, so the editor stage shows as skipped rather than fallen back
+        assertTrue(result.decisions().values().stream().allMatch(d -> "LLM is off".equals(d.fallbackReason()) && !d.llmFailed()));
     }
 
     @Test
@@ -69,6 +71,8 @@ public class EditorAgentTest {
         assertEquals(1, llmClient.calls.size());
         assertEquals(2, result.decisions().size());
         assertFalse(result.decisions().get(1).fromLlm());
+        assertTrue(result.decisions().get(1).llmFailed());
+        assertTrue(result.decisions().get(1).fallbackReason().startsWith("LLM call failed"), result.decisions().get(1).fallbackReason());
     }
 
     @Test
@@ -104,6 +108,8 @@ public class EditorAgentTest {
         EditorResult result = editorAgent.decide(List.of(post1, post2), List.of());
 
         assertFalse(result.decisions().get(1).fromLlm());
+        assertTrue(result.decisions().get(1).llmFailed());
+        assertEquals("LLM gave no valid decision for this post", result.decisions().get(1).fallbackReason());
         assertEquals(EditorPostType.STANDOUT, result.decisions().get(1).postType());
         assertTrue(result.decisions().get(2).fromLlm());
     }
@@ -120,5 +126,7 @@ public class EditorAgentTest {
         assertFalse(llmClient.calls.get(0).userPrompt().contains("Casey Moor"));
         assertTrue(result.decisions().get(1).fromLlm());
         assertFalse(result.decisions().get(2).fromLlm());
+        assertFalse(result.decisions().get(2).llmFailed());
+        assertEquals("over the LLM per-run limit (1)", result.decisions().get(2).fallbackReason());
     }
 }

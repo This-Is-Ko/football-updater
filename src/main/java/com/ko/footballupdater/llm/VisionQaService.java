@@ -8,6 +8,7 @@ import com.ko.footballupdater.llm.models.QaIssue;
 import com.ko.footballupdater.llm.models.QaIssueType;
 import com.ko.footballupdater.llm.models.QaVerdict;
 import com.ko.footballupdater.models.Post;
+import com.ko.footballupdater.models.StageStatus;
 import com.ko.footballupdater.photo.ImageFetcher;
 import com.ko.footballupdater.photo.VisionImages;
 import lombok.extern.slf4j.Slf4j;
@@ -69,15 +70,17 @@ public class VisionQaService {
     private ImageFetcher imageFetcher;
 
     /**
-     * Run QA and store the verdict on the post (not saved). Skipped when the LLM is disabled.
-     * On failure the verdict fields are cleared so the review page shows QA as not run.
+     * Run QA and store the verdict and the QA stage on the post (not saved). Skipped when the LLM or vision is off.
+     * On failure the verdict fields are cleared and the stage is FAILED with the error.
      */
     public void review(Post post) {
         if (!llmClient.isEnabled()) {
+            post.setQaStage(StageStatus.SKIPPED, "LLM is off");
             return;
         }
         if (!llmProperties.isVisionEnabled()) {
             log.atInfo().setMessage("Vision QA skipped, vision is disabled (llm.visionEnabled=false)").addKeyValue("postId", post.getId()).log();
+            post.setQaStage(StageStatus.SKIPPED, "vision is off (llm.visionEnabled=false)");
             return;
         }
         try {
@@ -85,6 +88,7 @@ public class VisionQaService {
             if (images.isEmpty()) {
                 log.atInfo().setMessage("No images to QA").addKeyValue("postId", post.getId()).log();
                 clear(post);
+                post.setQaStage(StageStatus.SKIPPED, "no images to check");
                 return;
             }
             Map<String, Object> postData = PostPromptFormatter.describePost(post, true);
@@ -97,10 +101,12 @@ public class VisionQaService {
             post.setQaPassed(issues.isEmpty() && verdict != null && !Boolean.FALSE.equals(verdict.pass()));
             post.setQaIssues(OBJECT_MAPPER.writeValueAsString(issues));
             post.setQaCheckedAt(new Date());
+            post.setQaStage(StageStatus.DONE, null);
             log.atInfo().setMessage("Vision QA " + (post.getQaPassed() ? "passed" : "flagged " + issues.size() + " issues")).addKeyValue("postId", post.getId()).log();
         } catch (Exception ex) {
             log.atWarn().setMessage("Vision QA failed").setCause(ex).addKeyValue("postId", post.getId()).log();
             clear(post);
+            post.setQaStage(StageStatus.FAILED, "QA call failed: " + ex.getMessage());
         }
     }
 

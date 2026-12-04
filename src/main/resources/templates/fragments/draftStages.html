@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+    <body>
+        <!-- One badge per preparation stage: pending, running, or what it came to, with the reason underneath -->
+        <div th:fragment="strip(post)" class="draft-stages">
+            <div th:each="badge : ${post.stageBadges}" class="draft-stage">
+                <div class="draft-stage-name" th:text="${badge.stage}"></div>
+                <span class="badge" th:classappend="${badge.cssClass}">
+                    <span th:if="${badge.running}" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span><span th:text="${badge.text}"></span>
+                </span>
+                <div th:if="${badge.note != null}" class="draft-stage-note" th:text="${badge.note}"></div>
+            </div>
+        </div>
+
+        <!-- Overall state of the draft: processing, needs attention or ready -->
+        <span th:fragment="state(post)" th:with="state=${post.draftStateBadge}" class="badge" th:classappend="${state.cssClass}"
+              th:title="${state.note}" th:text="${state.text}"></span>
+
+        <!-- While drafts are being prepared, reload every 10 seconds unless the reviewer has started editing -->
+        <th:block th:fragment="refresh(active)">
+            <div th:if="${active}" id="draft-stages-refresh" class="small text-muted mb-2">
+                Drafts are still being prepared. This page updates every 10 seconds.
+            </div>
+            <script th:if="${active}">
+                (function () {
+                    var edited = false;
+                    document.addEventListener('input', function () {
+                        edited = true;
+                        var note = document.getElementById('draft-stages-refresh');
+                        if (note) {
+                            note.textContent = 'Drafts are still being prepared. Auto update is paused while you edit: reload the page to see progress (unsaved edits are lost).';
+                        }
+                    });
+                    setInterval(function () {
+                        if (!edited) {
+                            window.location.reload();
+                        }
+                    }, 10000);
+                })();
+            </script>
+        </th:block>
+    </body>
+</html>

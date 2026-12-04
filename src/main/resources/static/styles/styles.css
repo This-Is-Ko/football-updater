@@ -15,3 +15,9 @@
 .phone-review                    { max-width: 600px; }
 .phone-review-images             { display: flex; overflow-x: auto; gap: 8px; scroll-snap-type: x mandatory; }
 .phone-review-images img         { width: 85%; max-width: 480px; flex: 0 0 auto; scroll-snap-align: start; border-radius: 4px; }
+
+.draft-stages                    { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 16px;
+                                   padding: 8px 12px; margin-bottom: 12px; background: #f8f9fa; border-radius: 4px; }
+.draft-stage-name                { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: #6c757d; }
+.draft-stage .badge              { font-size: 0.85rem; white-space: normal; text-align: left; }
+.draft-stage-note                { font-size: 0.8rem; color: #6c757d; margin-top: 2px; overflow-wrap: anywhere; }

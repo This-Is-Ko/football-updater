@@ -2,6 +2,7 @@ package com.ko.footballupdater.unit.services;
 
 import com.ko.footballupdater.models.DraftStatus;
 import com.ko.footballupdater.models.Post;
+import com.ko.footballupdater.models.StageStatus;
 import com.ko.footballupdater.models.UploadDestination;
 import com.ko.footballupdater.models.form.ImageUrlEntry;
 import com.ko.footballupdater.models.form.UploadPostDto;
@@ -33,6 +34,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.never;
@@ -110,6 +112,25 @@ public class DraftReviewServiceTest {
 
         assertThrows(IllegalStateException.class, () -> draftReviewService.approve(7, "c"));
         verify(postService, never()).uploadPost(any());
+    }
+
+    @Test
+    public void reviewActions_whileDraftIsPrepared_refusedWithStageName() throws Exception {
+        post.setEditorStage(StageStatus.DONE, null);
+        post.setPhotoStage(StageStatus.SKIPPED, null);
+        post.setCaptionStage(StageStatus.DONE, null);
+        post.setQaStage(StageStatus.RUNNING, null);
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> draftReviewService.approve(7, "c"));
+        assertTrue(ex.getMessage().contains("waiting for Vision QA"), ex.getMessage());
+        assertThrows(IllegalStateException.class, () -> draftReviewService.reject(7));
+        verify(postService, never()).uploadPost(any());
+        assertEquals(DraftStatus.PENDING_REVIEW, post.getDraftStatus());
+
+        // Once the stage finishes the draft can be approved
+        post.setQaStage(StageStatus.FAILED, "QA call failed: overloaded");
+        draftReviewService.approve(7, "c");
+        verify(postService).uploadPost(any());
     }
 
     @Test

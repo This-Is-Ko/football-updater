@@ -67,7 +67,7 @@ public class EditorAgent {
             return new EditorResult(new HashMap<>(), new ArrayList<>());
         }
         if (!llmClient.isEnabled()) {
-            return fallback(newPosts);
+            return fallback(newPosts, "LLM is off", false);
         }
 
         int maxPosts = Math.max(1, llmProperties.getMaxPostsPerRun());
@@ -78,7 +78,7 @@ public class EditorAgent {
                 .limit(Math.max(0, maxPosts - newCandidates.size()))
                 .toList();
         if (newCandidates.isEmpty()) {
-            return fallback(newPosts);
+            return fallback(newPosts, "no posts with match stats to send to the LLM", false);
         }
 
         Map<Integer, Post> candidatesById = new LinkedHashMap<>();
@@ -93,7 +93,7 @@ public class EditorAgent {
             validated = EditorDecisionValidator.validate(response, candidatesById, decidableIds);
         } catch (Exception ex) {
             log.atWarn().setMessage("Editor agent failed, using rule-based fallback").setCause(ex).log();
-            return fallback(newPosts);
+            return fallback(newPosts, "LLM call failed: " + ex.getMessage(), true);
         }
 
         // Rule-based decisions for anything the LLM didn't validly decide (including posts over the per-run cap)
@@ -101,7 +101,10 @@ public class EditorAgent {
         for (Post post : newPosts) {
             if (!decisions.containsKey(post.getId())) {
                 log.atInfo().setMessage("No valid editor decision for postId " + post.getId() + ", using rule-based fallback").log();
-                decisions.put(post.getId(), fallbackDecision(post));
+                boolean sent = decidableIds.contains(post.getId());
+                decisions.put(post.getId(), sent
+                        ? fallbackDecision(post, "LLM gave no valid decision for this post", true)
+                        : fallbackDecision(post, hasStats(post) ? "over the LLM per-run limit (" + maxPosts + ")" : "no match stats to send to the LLM", false));
             }
         }
         log.atInfo().setMessage(String.format("Editor agent decided %d posts (%d from LLM), %d summary groups",
@@ -113,20 +116,20 @@ public class EditorAgent {
         return post.getId() != null && post.getPlayerMatchPerformanceStats() != null;
     }
 
-    EditorResult fallback(List<Post> posts) {
+    EditorResult fallback(List<Post> posts, String fallbackReason, boolean llmFailed) {
         Map<Integer, ValidatedEditorDecision> decisions = new HashMap<>();
-        posts.forEach(post -> decisions.put(post.getId(), fallbackDecision(post)));
+        posts.forEach(post -> decisions.put(post.getId(), fallbackDecision(post, fallbackReason, llmFailed)));
         return new EditorResult(decisions, new ArrayList<>());
     }
 
-    ValidatedEditorDecision fallbackDecision(Post post) {
+    ValidatedEditorDecision fallbackDecision(Post post, String fallbackReason, boolean llmFailed) {
         List<String> highlights = performanceAnalysisService.highlightStatFields(post);
         if (highlights.isEmpty()) {
             return new ValidatedEditorDecision(post.getId(), true, EditorPostType.ALL_STAT, new ArrayList<>(),
-                    "Rule-based: no standout stats", false);
+                    "Rule-based: no standout stats", false, fallbackReason, llmFailed);
         }
         List<String> featured = highlights.stream().limit(EditorDecisionValidator.MAX_FEATURED_STATS).toList();
         return new ValidatedEditorDecision(post.getId(), true, EditorPostType.STANDOUT, new ArrayList<>(featured),
-                "Rule-based highlights: " + String.join(", ", featured), false);
+                "Rule-based highlights: " + String.join(", ", featured), false, fallbackReason, llmFailed);
     }
 }
