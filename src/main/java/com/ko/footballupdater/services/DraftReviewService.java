@@ -81,6 +81,7 @@ public class DraftReviewService {
             if (!DraftStatus.PENDING_REVIEW.equals(post.getDraftStatus())) {
                 throw new IllegalStateException("Post is not pending review");
             }
+            requireNotProcessing(post);
             if (post.isPostedStatus()) {
                 throw new IllegalStateException("Post has already been posted");
             }
@@ -119,6 +120,7 @@ public class DraftReviewService {
         if (!DraftStatus.PENDING_REVIEW.equals(post.getDraftStatus())) {
             throw new IllegalStateException("Post is not pending review");
         }
+        requireNotProcessing(post);
         if (post.getPlayer() == null || post.getPlayerMatchPerformanceStats() == null) {
             throw new IllegalStateException("Only player posts can use a photo");
         }
@@ -176,6 +178,7 @@ public class DraftReviewService {
         if (!DraftStatus.PENDING_REVIEW.equals(post.getDraftStatus())) {
             throw new IllegalStateException("Post is not pending review");
         }
+        requireNotProcessing(post);
         if (post.getPhotoPermissionStatus() == null) {
             throw new IllegalStateException("This photo doesn't need permission");
         }
@@ -192,11 +195,23 @@ public class DraftReviewService {
         log.atInfo().setMessage("Photo permission marked as given").addKeyValue("postId", postId).log();
     }
 
+    /**
+     * Review actions wait until the draft is prepared: the preparation saves the whole post when a stage finishes,
+     * which would undo a change made in the meantime.
+     */
+    private static void requireNotProcessing(Post post) {
+        if (post.isProcessing()) {
+            throw new IllegalStateException("The draft is still being prepared (waiting for " + post.getWaitingFor()
+                    + "), try again when it's ready");
+        }
+    }
+
     public void reject(Integer postId) {
         Post post = postService.getPostById(postId);
         if (!DraftStatus.PENDING_REVIEW.equals(post.getDraftStatus())) {
             throw new IllegalStateException("Post is not pending review");
         }
+        requireNotProcessing(post);
         post.setDraftStatus(DraftStatus.REJECTED);
         postRepository.save(post);
         log.atInfo().setMessage("Draft rejected").addKeyValue("postId", postId).log();

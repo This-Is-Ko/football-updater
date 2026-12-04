@@ -205,6 +205,38 @@ public class Post {
     @Column(name = "review_link_nonce", length = 64)
     private String reviewLinkNonce;
 
+    /**
+     * Draft preparation stages, null on drafts made before stages were tracked. Each note says why a stage
+     * was skipped, fell back or failed. Results stay in the stage's own fields (captionSource, qaPassed, ...).
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "editor_status", length = 16)
+    private StageStatus editorStatus;
+
+    @Column(name = "editor_note", length = 500)
+    private String editorNote;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "photo_status", length = 16)
+    private StageStatus photoStatus;
+
+    @Column(name = "photo_note", length = 500)
+    private String photoNote;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "caption_status", length = 16)
+    private StageStatus captionStatus;
+
+    @Column(name = "caption_note", length = 500)
+    private String captionNote;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "qa_status", length = 16)
+    private StageStatus qaStatus;
+
+    @Column(name = "qa_note", length = 500)
+    private String qaNote;
+
     public Post() {
     }
 
@@ -308,6 +340,54 @@ public class Post {
             return new ArrayList<>();
         }
         return photoMatchNotes.lines().filter(line -> !line.isBlank()).toList();
+    }
+
+    public void setEditorStage(StageStatus status, String note) {
+        this.editorStatus = status;
+        this.editorNote = DraftStages.note(note);
+    }
+
+    public void setPhotoStage(StageStatus status, String note) {
+        this.photoStatus = status;
+        this.photoNote = DraftStages.note(note);
+    }
+
+    public void setCaptionStage(StageStatus status, String note) {
+        this.captionStatus = status;
+        this.captionNote = DraftStages.note(note);
+    }
+
+    public void setQaStage(StageStatus status, String note) {
+        this.qaStatus = status;
+        this.qaNote = DraftStages.note(note);
+    }
+
+    /**
+     * True while any preparation stage is pending or running. Review actions wait until it's false.
+     */
+    public boolean isProcessing() {
+        return DraftStages.isProcessing(this);
+    }
+
+    /**
+     * The first stage still pending or running, like "Vision QA", or null.
+     */
+    public String getWaitingFor() {
+        return DraftStages.waitingFor(this);
+    }
+
+    /**
+     * One badge per preparation stage, for the review pages.
+     */
+    public List<DraftStages.StageBadge> getStageBadges() {
+        return DraftStages.badges(this);
+    }
+
+    /**
+     * Overall state of the draft for the review pages.
+     */
+    public DraftStages.StageBadge getDraftStateBadge() {
+        return DraftStages.draftState(this);
     }
 
     public List<String> getImagesUrls() {

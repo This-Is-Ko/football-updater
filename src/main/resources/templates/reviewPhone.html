@@ -12,13 +12,22 @@
             <a th:if="${message != null AND dashboardUrl != null}" class="btn btn-outline-secondary w-100" th:href="${dashboardUrl}">Open the review queue</a>
 
             <div th:if="${post}">
+                <th:block th:replace="~{fragments/draftStages.html :: refresh(${post.processing})}"></th:block>
                 <p class="mb-1">
                     <strong th:text="${post.player != null ? post.player.name : 'Summary post'}"></strong>
+                    <span th:replace="~{fragments/draftStages.html :: state(${post})}"></span>
                     <span class="badge bg-secondary" th:text="${post.postType}"></span>
                 </p>
                 <p class="text-muted small mb-2"
                    th:if="${post.playerMatchPerformanceStats != null AND post.playerMatchPerformanceStats.match != null}"
                    th:text="${post.playerMatchPerformanceStats.match.homeTeamName + ' vs ' + post.playerMatchPerformanceStats.match.awayTeamName}"></p>
+                <div th:replace="~{fragments/draftStages.html :: strip(${post})}"></div>
+                <div th:if="${post.qaPassed != null AND !post.qaPassed AND not #lists.isEmpty(post.qaIssueList)}" class="alert alert-warning small py-2">
+                    <strong>Vision QA warnings:</strong>
+                    <ul class="mb-0">
+                        <li th:each="issue : ${post.qaIssueList}"><strong th:text="${issue.type}"></strong>: <span th:text="${issue.detail}"></span></li>
+                    </ul>
+                </div>
                 <p class="small" th:if="${post.llmReason}"><strong>Why:</strong> <span th:text="${post.llmReasonSummary}"></span></p>
                 <div class="small text-muted" th:if="${not #lists.isEmpty(post.photoSearchNoteList)}">
                     <strong>Photo search:</strong>
@@ -38,11 +47,12 @@
                     <label for="caption" class="form-label">Caption</label>
                     <textarea id="caption" name="caption" rows="8" th:text="${post.caption}" class="form-control mb-3"></textarea>
                     <button class="btn btn-success btn-lg w-100 mb-2" type="submit"
-                            th:disabled="${#lists.isEmpty(post.imagesUrls) OR post.photoPermissionPending}"
+                            th:disabled="${#lists.isEmpty(post.imagesUrls) OR post.photoPermissionPending OR post.processing}"
+                            th:text="${post.processing ? 'Waiting for ' + post.waitingFor + '…' : 'Approve and post'}"
                             onclick="this.disabled=true; this.form.submit();">Approve and post</button>
                 </form>
                 <form method="post" th:action="@{/review/{t}/reject(t=${token})}">
-                    <button class="btn btn-outline-danger btn-lg w-100 mb-4" type="submit"
+                    <button class="btn btn-outline-danger btn-lg w-100 mb-4" type="submit" th:disabled="${post.processing}"
                             onclick="this.disabled=true; this.form.submit();">Reject</button>
                 </form>
             </div>

@@ -5,6 +5,7 @@ import com.ko.footballupdater.llm.CaptionAgent;
 import com.ko.footballupdater.llm.LlmException;
 import com.ko.footballupdater.llm.models.CaptionResponse;
 import com.ko.footballupdater.models.CaptionSource;
+import com.ko.footballupdater.models.StageStatus;
 import com.ko.footballupdater.models.Post;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,6 +47,7 @@ public class CaptionAgentTest {
         assertEquals(CaptionSource.LLM, result.source());
         assertEquals("Jamie Rivers with 2 goals for Northfield FC against Southport United 🔥" + HASHTAGS, result.caption());
         assertEquals(1, llmClient.calls.size());
+        assertEquals(StageStatus.DONE, result.stage());
         // Few-shot examples from the resource file are in the system prompt
         assertTrue(llmClient.calls.get(0).systemPrompt().contains("Swipe for the full stats"));
         assertTrue(llmClient.calls.get(0).userPrompt().contains("\"featuredStats\""));
@@ -88,6 +90,8 @@ public class CaptionAgentTest {
         assertEquals(CaptionSource.TEMPLATE, result.source());
         assertEquals("template caption", result.caption());
         assertEquals(2, llmClient.calls.size());
+        assertEquals(StageStatus.FALLBACK, result.stage());
+        assertTrue(result.note().startsWith("LLM caption failed the checks twice: "), result.note());
     }
 
     @Test
@@ -98,6 +102,8 @@ public class CaptionAgentTest {
 
         assertEquals(CaptionSource.TEMPLATE, result.source());
         assertEquals("template caption", result.caption());
+        assertEquals(StageStatus.FALLBACK, result.stage());
+        assertEquals("LLM call failed: rate limited", result.note());
     }
 
     @Test
@@ -108,6 +114,8 @@ public class CaptionAgentTest {
 
         assertEquals(CaptionSource.TEMPLATE, result.source());
         assertTrue(llmClient.calls.isEmpty());
+        assertEquals(StageStatus.SKIPPED, result.stage());
+        assertEquals("LLM is off", result.note());
     }
 
     @Test

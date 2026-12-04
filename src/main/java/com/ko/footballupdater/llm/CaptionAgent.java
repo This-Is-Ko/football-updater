@@ -6,6 +6,7 @@ import com.ko.footballupdater.models.AlternativeTeamName;
 import com.ko.footballupdater.models.CaptionSource;
 import com.ko.footballupdater.models.Player;
 import com.ko.footballupdater.models.Post;
+import com.ko.footballupdater.models.StageStatus;
 import com.ko.footballupdater.models.Team;
 import com.ko.footballupdater.repositories.PlayerRepository;
 import com.ko.footballupdater.repositories.TeamRepository;
@@ -36,7 +37,15 @@ import java.util.stream.Collectors;
 @Service
 public class CaptionAgent {
 
-    public record CaptionResult(String caption, CaptionSource source) {
+    /**
+     * @param stage DONE for an LLM caption, SKIPPED when the LLM wasn't asked, FALLBACK when it failed and the
+     *              template caption was kept
+     * @param note  why the template caption was kept, for the reviewer, else null
+     */
+    public record CaptionResult(String caption, CaptionSource source, StageStatus stage, String note) {
+        public CaptionResult(String caption, CaptionSource source) {
+            this(caption, source, CaptionSource.LLM.equals(source) ? StageStatus.DONE : StageStatus.SKIPPED, null);
+        }
     }
 
     static final String SYSTEM_PROMPT_TEMPLATE = """
@@ -79,9 +88,11 @@ public class CaptionAgent {
      * @param knownNames     every player and team name in the database, from {@link #loadKnownNames()}
      */
     public CaptionResult generateCaption(Post post, List<String> featuredStats, String hashtagSuffix, Set<String> knownNames) {
-        CaptionResult templateResult = new CaptionResult(post.getCaption(), CaptionSource.TEMPLATE);
-        if (!llmClient.isEnabled() || post.getPlayer() == null || post.getPlayerMatchPerformanceStats() == null) {
-            return templateResult;
+        if (!llmClient.isEnabled()) {
+            return template(post, StageStatus.SKIPPED, "LLM is off");
+        }
+        if (post.getPlayer() == null || post.getPlayerMatchPerformanceStats() == null) {
+            return template(post, StageStatus.SKIPPED, "not a player post with match stats");
         }
 
         Map<String, String> placeholders = placeholders(post);
@@ -97,6 +108,7 @@ public class CaptionAgent {
         String basePrompt = "Write the caption for this post:\n" + PostPromptFormatter.toJson(postData);
 
         String userPrompt = basePrompt;
+        List<String> lastErrors = List.of();
         for (int attempt = 1; attempt <= 2; attempt++) {
             String body;
             try {
@@ -104,7 +116,7 @@ public class CaptionAgent {
                 body = response != null ? response.caption() : null;
             } catch (Exception ex) {
                 log.atWarn().setMessage("Caption agent request failed, using template caption").setCause(ex).addKeyValue("player", post.getPlayer().getName()).log();
-                return templateResult;
+                return template(post, StageStatus.FALLBACK, "LLM call failed: " + ex.getMessage());
             }
 
             List<String> errors = CaptionValidator.validate(body, placeholders, allowedNumbers, knownNames, hashtagSuffix);
@@ -116,8 +128,13 @@ public class CaptionAgent {
             log.atWarn().setMessage("LLM caption failed validation on attempt " + attempt + ": " + errors).addKeyValue("player", post.getPlayer().getName()).log();
             userPrompt = basePrompt + "\n\nYour previous caption was rejected:\n" + body
                     + "\n\nProblems:\n- " + String.join("\n- ", errors) + "\n\nWrite a new caption that fixes these problems.";
+            lastErrors = errors;
         }
-        return templateResult;
+        return template(post, StageStatus.FALLBACK, "LLM caption failed the checks twice: " + String.join("; ", lastErrors));
+    }
+
+    private static CaptionResult template(Post post, StageStatus stage, String note) {
+        return new CaptionResult(post.getCaption(), CaptionSource.TEMPLATE, stage, note);
     }
 
     /**
