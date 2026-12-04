@@ -103,6 +103,27 @@ public class VisionQaServiceTest {
     }
 
     @Test
+    public void review_hashtagsNotSentToQa() {
+        post.setCaption("Jamie Rivers with 2 goals for Australia\n\n#tilliesfc #tillies #matildas");
+        llmClient.thenReturn(new QaVerdict(true, List.of()));
+
+        visionQaService.review(post);
+
+        String userPrompt = llmClient.calls.get(0).userPrompt();
+        assertTrue(userPrompt.contains("Jamie Rivers with 2 goals for Australia"));
+        assertFalse(userPrompt.contains("#tillies"));
+        assertFalse(userPrompt.contains("#matildas"));
+        // The stored caption keeps its hashtags
+        assertTrue(post.getCaption().endsWith("#tilliesfc #tillies #matildas"));
+    }
+
+    @Test
+    public void withoutHashtags_stripsTagsAndTidiesSpaces() {
+        assertEquals("Great game\n\nby the team", VisionQaService.withoutHashtags("Great #game game\n\nby the team #tillies"));
+        assertNull(VisionQaService.withoutHashtags(null));
+    }
+
+    @Test
     public void review_longDetail_keptWhole() {
         // A 2–3 sentence explanation, longer than the old 300-character cap
         String detail = "The match date is 2026/12/02. ".repeat(14).trim();
