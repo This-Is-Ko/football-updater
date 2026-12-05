@@ -3,6 +3,7 @@ package com.ko.footballupdater.controllers.views;
 import com.ko.footballupdater.models.Post;
 import com.ko.footballupdater.services.DraftReviewService;
 import com.ko.footballupdater.services.FacebookApiService;
+import com.ko.footballupdater.services.PhotoRescanService;
 import com.ko.footballupdater.utils.MessageType;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,21 +32,26 @@ public class ReviewViewController {
     @Autowired
     private FacebookApiService facebookApiService;
 
+    @Autowired
+    private PhotoRescanService photoRescanService;
+
     @GetMapping("")
     public String getReviewQueue(Model model) {
         List<Post> drafts = draftReviewService.getPendingDrafts();
         model.addAttribute("drafts", drafts);
         model.addAttribute("anyProcessing", drafts.stream().anyMatch(Post::isProcessing));
         model.addAttribute("rejectedDrafts", draftReviewService.getRejectedDrafts());
+        model.addAttribute("photoRescanAvailable", photoRescanService.isAvailable());
         model.addAttribute("facebookStatus", facebookApiService.prepareFacebookApiDto());
         return "review";
     }
 
     @PostMapping("/{postId}/approve")
     public String approve(@PathVariable("postId") Integer postId, @RequestParam(value = "caption", required = false) String caption,
+                          @RequestParam(value = "shownFirstImage", required = false) String shownFirstImage,
                           RedirectAttributes redirectAttributes) {
         try {
-            draftReviewService.approve(postId, caption);
+            draftReviewService.approve(postId, caption, shownFirstImage);
             addMessage(redirectAttributes, "Post approved and uploaded to Instagram!", MessageType.SUCCESS);
         } catch (Exception ex) {
             log.atError().setMessage("Approving draft failed").setCause(ex).addKeyValue("postId", postId).log();
@@ -64,6 +70,19 @@ public class ReviewViewController {
         } catch (Exception ex) {
             log.atError().setMessage("Using photo URL failed").setCause(ex).addKeyValue("postId", postId).log();
             addMessage(redirectAttributes, "Using photo failed - " + ex.getMessage(), MessageType.ERROR);
+        }
+        return "redirect:/posts/review";
+    }
+
+    @PostMapping("/{postId}/photo/rescan")
+    public String rescanPhoto(@PathVariable("postId") Integer postId, RedirectAttributes redirectAttributes) {
+        try {
+            PhotoRescanService.RescanResult result = photoRescanService.rescanInBackground(postId);
+            boolean ok = result.outcome() == PhotoRescanService.Outcome.STARTED || result.outcome() == PhotoRescanService.Outcome.UPGRADED;
+            addMessage(redirectAttributes, result.message(), ok ? MessageType.SUCCESS : MessageType.ERROR);
+        } catch (Exception ex) {
+            log.atError().setMessage("Starting the photo search failed").setCause(ex).addKeyValue("postId", postId).log();
+            addMessage(redirectAttributes, "Searching photos failed - " + ex.getMessage(), MessageType.ERROR);
         }
         return "redirect:/posts/review";
     }

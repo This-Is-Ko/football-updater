@@ -98,6 +98,35 @@ public class DraftReviewServiceTest {
     }
 
     @Test
+    public void approve_standoutImageChangedSincePageOpened_refused() throws Exception {
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> draftReviewService.approve(7, "c", "https://s3/old-standout.jpg"));
+
+        assertTrue(ex.getMessage().contains("changed"), ex.getMessage());
+        verify(postService, never()).uploadPost(any());
+
+        draftReviewService.approve(7, "c", "https://s3/standout.jpg");
+        verify(postService).uploadPost(any());
+    }
+
+    @Test
+    public void reviewActions_whilePhotoSearchHoldsTheDraft_refused() throws Exception {
+        com.ko.footballupdater.services.DraftLocks locks =
+                (com.ko.footballupdater.services.DraftLocks) org.springframework.test.util.ReflectionTestUtils.getField(draftReviewService, "draftLocks");
+        locks.tryLock(7);
+
+        assertThrows(IllegalStateException.class, () -> draftReviewService.approve(7, "c"));
+        assertThrows(IllegalStateException.class, () -> draftReviewService.reject(7));
+        assertThrows(IllegalStateException.class, () -> draftReviewService.usePhotoUrl(7, "https://photos.example/p.jpg", null));
+        verify(postService, never()).uploadPost(any());
+        verify(postRepository, never()).save(any());
+
+        locks.unlock(7);
+        draftReviewService.reject(7);
+        assertEquals(DraftStatus.REJECTED, post.getDraftStatus());
+    }
+
+    @Test
     public void approve_blankCaption_usesStoredCaption() throws Exception {
         draftReviewService.approve(7, "  ");
 

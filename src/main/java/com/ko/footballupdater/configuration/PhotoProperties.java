@@ -53,6 +53,38 @@ public class PhotoProperties {
 
     private Instagram instagram = new Instagram();
 
+    private Rescan rescan = new Rescan();
+
+    /**
+     * Searching pending drafts again for photos posted after the draft was made, see PhotoRescanService.
+     * The schedule is scheduler.photoRescan.cron.
+     */
+    @Getter
+    @Setter
+    public static class Rescan {
+
+        /**
+         * Hours after the draft was made that the scheduled re-scan keeps looking. It also stops at the end of the
+         * match window (photo.instagram.windowDays).
+         */
+        private int maxHours = 36;
+
+        /**
+         * Most drafts searched per scheduled run, oldest first.
+         */
+        private int maxDraftsPerRun = 20;
+
+        /**
+         * How much higher the match confidence of a new photo must be to replace an automatic photo of the same tier.
+         */
+        private double minConfidenceGain = 0.05;
+
+        /**
+         * Photos remembered per draft as already turned down by the matcher.
+         */
+        private int maxSeenPhotos = 200;
+    }
+
     /**
      * INSTAGRAM_FEED source settings. The accounts themselves are managed on the Photo Accounts page.
      */

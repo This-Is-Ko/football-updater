@@ -39,6 +39,36 @@ public class PhotoPipelineService {
         }
     }
 
+    /**
+     * Lets a caller skip candidates during an automatic search, for example ones already checked by an earlier
+     * search or ones that aren't better than the draft's current photo.
+     */
+    public interface CandidateFilter {
+
+        CandidateFilter ANY = new CandidateFilter() {
+        };
+
+        /**
+         * False to skip the candidate without downloading it.
+         */
+        default boolean shouldTry(PhotoCandidate candidate) {
+            return true;
+        }
+
+        /**
+         * Why a photo that passed the matcher isn't used, or null to use it.
+         */
+        default String rejectReason(PhotoCandidate candidate, MatchResult result) {
+            return null;
+        }
+
+        /**
+         * Called for each photo the matcher rejected.
+         */
+        default void matcherRejected(PhotoCandidate candidate, MatchResult result) {
+        }
+    }
+
     // Rejections listed one by one on the draft, the rest are counted
     static final int MAX_REJECTION_NOTES = 5;
 
@@ -108,6 +138,13 @@ public class PhotoPipelineService {
      * Like {@link #findAutomaticPhoto(Post)}, also returning notes on why no photo was found.
      */
     public AutomaticPhotoSearch searchAutomaticPhoto(Post post) {
+        return searchAutomaticPhoto(post, CandidateFilter.ANY);
+    }
+
+    /**
+     * Like {@link #searchAutomaticPhoto(Post)}, skipping candidates the filter turns down.
+     */
+    public AutomaticPhotoSearch searchAutomaticPhoto(Post post, CandidateFilter filter) {
         if (post.getPlayer() == null) {
             return AutomaticPhotoSearch.none("No player on the post");
         }
@@ -141,18 +178,31 @@ public class PhotoPipelineService {
             sourceNotes.forEach(note -> notes.add(source.name() + " " + note));
             notes.add(source.name() + ": " + candidates.size() + " candidate photos");
             int rejected = 0;
+            int skipped = 0;
             int number = 0;
             for (PhotoCandidate candidate : candidates) {
                 number++;
+                if (!filter.shouldTry(candidate)) {
+                    skipped++;
+                    continue;
+                }
                 try {
                     BufferedImage image = imageFetcher.fetchImage(candidate.url());
                     MatchResult result = matcher.match(post.getPlayer(), candidate, image);
                     if (!result.passed()) {
                         log.atInfo().setMessage("Photo candidate rejected by " + matcher.name() + ": " + result.reasons())
                                 .addKeyValue("postId", post.getId()).log();
+                        filter.matcherRejected(candidate, result);
                         if (++rejected <= MAX_REJECTION_NOTES) {
                             notes.add(source.name() + " photo " + number + " rejected by " + matcher.name() + ": "
                                     + String.join(", ", result.reasons()) + describe(candidate));
+                        }
+                        continue;
+                    }
+                    String notUsed = filter.rejectReason(candidate, result);
+                    if (notUsed != null) {
+                        if (++rejected <= MAX_REJECTION_NOTES) {
+                            notes.add(source.name() + " photo " + number + " not used: " + notUsed + describe(candidate));
                         }
                         continue;
                     }
@@ -167,6 +217,9 @@ public class PhotoPipelineService {
             }
             if (rejected > MAX_REJECTION_NOTES) {
                 notes.add(source.name() + ": " + (rejected - MAX_REJECTION_NOTES) + " more photos rejected");
+            }
+            if (skipped > 0) {
+                notes.add(source.name() + ": " + skipped + " photos already checked");
             }
         }
         logSearch(post, notes);

@@ -43,7 +43,11 @@
 
                 <p th:if="${post.photoPermissionPending}" class="text-danger">The photo owner has to be asked first. Mark permission as given on the dashboard, then approve.</p>
 
+                <p th:if="${post.photoUpgradedAt != null}" class="text-info"
+                   th:text="${'A later search replaced the standout photo on ' + #dates.format(post.photoUpgradedAt, 'dd-MM HH:mm') + '.'}"></p>
+
                 <form method="post" th:action="@{/review/{t}/approve(t=${token})}">
+                    <input type="hidden" name="shownFirstImage" th:if="${not #lists.isEmpty(post.imagesUrls)}" th:value="${post.imagesUrls[0]}">
                     <label for="caption" class="form-label">Caption</label>
                     <textarea id="caption" name="caption" rows="8" th:text="${post.caption}" class="form-control mb-3"></textarea>
                     <button class="btn btn-success btn-lg w-100 mb-2" type="submit"

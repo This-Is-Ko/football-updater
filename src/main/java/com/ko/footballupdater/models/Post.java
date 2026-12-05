@@ -237,6 +237,27 @@ public class Post {
     @Column(name = "qa_note", columnDefinition = "TEXT")
     private String qaNote;
 
+    /**
+     * Times a later photo search ran on this draft (the button or the scheduled re-scan).
+     */
+    @Column(name = "photo_rescan_count")
+    private Integer photoRescanCount;
+
+    @Column(name = "photo_last_rescan_at")
+    private Date photoLastRescanAt;
+
+    /**
+     * When a later photo search replaced the draft's photo with a better one, null if it never did.
+     */
+    @Column(name = "photo_upgraded_at")
+    private Date photoUpgradedAt;
+
+    /**
+     * Keys of photos the matcher already turned down for this draft, space separated, so later searches skip them.
+     */
+    @Column(name = "photo_rescan_seen", columnDefinition = "TEXT")
+    private String photoRescanSeen;
+
     public Post() {
     }
 

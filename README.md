@@ -180,6 +180,24 @@ Creator accounts can be read: a personal account returns "Invalid user id". Hash
 search also needs the Instagram Public Content Access feature. Create the table and columns with
 `src/main/resources/database/photo_source_accounts.sql`.
 
+Photos posted later
+
+    SCHEDULER_PHOTO_RESCAN_CRON - Optional, Spring cron, default off. e.g. 0 20 */2 * * * (every 2 hours, at :20)
+
+Clubs often post their match photos hours after the draft is made. "Search photos again" on a review card searches the
+draft again in the background, and the scheduled re-scan does the same for pending drafts whose standout image has no
+photo, uses the player base image, or has an unsure match. The scheduled re-scan stops at the end of the match window,
+or photo.rescan.maxHours (36) after the draft was made, and searches at most photo.rescan.maxDraftsPerRun (20) drafts
+per run.
+
+A photo found later only replaces the current one when it's better: a photo beats the base image, a confident match
+beats an unsure one, and a match of the same kind needs a clearly higher confidence. The schedule never replaces a
+photo picked with "Use photo URL", and never uses a photo whose owner has to be asked first (it notes it on the draft,
+the button can use it). Photos the matcher turned down are remembered, so later searches only check new ones. When the
+photo is replaced, the card says so, and approving a page opened before the change is refused so the new image is
+checked first. Needs an automatic photo source and PHOTO_MATCHER=FACE_SIDECAR. Create the columns with
+`src/main/resources/database/photo_rescan.sql`.
+
 Face matching (PHOTO_MATCHER=FACE_SIDECAR)
 
     FACE_MIN_SIMILARITY - Optional, default 0.30. Automatic photos below this are rejected

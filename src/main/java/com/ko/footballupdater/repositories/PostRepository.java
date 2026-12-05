@@ -28,6 +28,8 @@ public interface PostRepository extends CrudRepository<Post, Integer> {
 
     List<Post> findByDraftStatusOrderByDateGeneratedDesc(DraftStatus draftStatus, Pageable pageable);
 
+    List<Post> findByDraftStatusOrderByDateGeneratedAsc(DraftStatus draftStatus, Pageable pageable);
+
     /**
      * Posts with any preparation stage in the given statuses, used to find drafts left unfinished by a restart.
      */

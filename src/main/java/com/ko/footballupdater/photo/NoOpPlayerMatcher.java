@@ -24,6 +24,6 @@ public class NoOpPlayerMatcher implements PlayerMatcher {
         if (candidate != null && ManualUrlPhotoSource.NAME.equals(candidate.sourceName())) {
             return MatchResult.pass(1.0, "Photo chosen by the reviewer");
         }
-        return MatchResult.fail("No player matcher configured, automatic photos are not used");
+        return MatchResult.failRetryable("No player matcher configured, automatic photos are not used");
     }
 }
