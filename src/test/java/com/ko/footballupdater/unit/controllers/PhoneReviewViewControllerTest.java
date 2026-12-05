@@ -64,13 +64,22 @@ public class PhoneReviewViewControllerTest {
     }
 
     @Test
+    public void openLink_photoFoundLater_saysSoAndSendsShownImage() throws Exception {
+        post.setPhotoUpgradedAt(new java.util.Date());
+        mockMvc.perform(get("/review/" + TOKEN).accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("A later search replaced the standout photo")))
+                .andExpect(content().string(containsString("name=\"shownFirstImage\" value=\"https://s3/standout.jpg\"")));
+    }
+
+    @Test
     public void openLink_withoutLogin_showsDraftAndDoesNotApprove() throws Exception {
         mockMvc.perform(get("/review/" + TOKEN).accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Jamie Rivers")))
                 .andExpect(content().string(containsString("Approve and post")));
         verify(reviewLinkService, never()).consume(anyString());
-        verify(draftReviewService, never()).approve(anyInt(), any());
+        verify(draftReviewService, never()).approve(anyInt(), any(), any());
     }
 
     @Test
@@ -83,18 +92,18 @@ public class PhoneReviewViewControllerTest {
 
     @Test
     public void approve_withCsrf_consumesTokenAndApprovesWithCaption() throws Exception {
-        mockMvc.perform(post("/review/" + TOKEN + "/approve").with(csrf()).param("caption", "Edited"))
+        mockMvc.perform(post("/review/" + TOKEN + "/approve").with(csrf()).param("caption", "Edited").param("shownFirstImage", "https://s3/standout.jpg"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Approved and posted")));
         verify(reviewLinkService).consume(TOKEN);
-        verify(draftReviewService).approve(7, "Edited");
+        verify(draftReviewService).approve(7, "Edited", "https://s3/standout.jpg");
     }
 
     @Test
     public void approve_withoutCsrf_forbidden() throws Exception {
         mockMvc.perform(post("/review/" + TOKEN + "/approve").param("caption", "Edited"))
                 .andExpect(status().isForbidden());
-        verify(draftReviewService, never()).approve(anyInt(), any());
+        verify(draftReviewService, never()).approve(anyInt(), any(), any());
     }
 
     @Test
@@ -102,12 +111,12 @@ public class PhoneReviewViewControllerTest {
         when(reviewLinkService.consume("used")).thenReturn(Optional.empty());
         mockMvc.perform(post("/review/used/approve").with(csrf()))
                 .andExpect(content().string(containsString("expired or was already used")));
-        verify(draftReviewService, never()).approve(anyInt(), any());
+        verify(draftReviewService, never()).approve(anyInt(), any(), any());
     }
 
     @Test
     public void approve_failure_restoresTokenForRetry() throws Exception {
-        doThrow(new IllegalStateException("Instagram logged out")).when(draftReviewService).approve(eq(7), any());
+        doThrow(new IllegalStateException("Instagram logged out")).when(draftReviewService).approve(eq(7), any(), any());
         mockMvc.perform(post("/review/" + TOKEN + "/approve").with(csrf()))
                 .andExpect(content().string(containsString("Instagram logged out")))
                 .andExpect(content().string(containsString("Try again")));

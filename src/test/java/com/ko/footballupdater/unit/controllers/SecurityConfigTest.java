@@ -95,6 +95,8 @@ public class SecurityConfigTest {
 
     @MockBean
     private PlayerUpdateService playerUpdateService;
+    @MockBean
+    private com.ko.footballupdater.services.PhotoRescanService photoRescanService;
 
     private static MockHttpServletRequestBuilder browser(MockHttpServletRequestBuilder builder) {
         return builder.accept(MediaType.TEXT_HTML);
@@ -192,6 +194,31 @@ public class SecurityConfigTest {
 
     @Test
     @WithMockUser
+    public void review_draftWithLaterPhoto_showsSearchButtonAndNotice() throws Exception {
+        com.ko.footballupdater.models.Post draft = com.ko.footballupdater.unit.llm.LlmTestData.post(7, "Jamie Rivers");
+        draft.setDraftStatus(com.ko.footballupdater.models.DraftStatus.PENDING_REVIEW);
+        draft.setImagesUrls(new java.util.ArrayList<>(List.of("https://s3/JamieRivers_standout_stat_image_1.jpg")));
+        draft.setPhotoSourceUrl("https://cdn.example/p.jpg");
+        draft.setPhotoSourceName("INSTAGRAM_FEED");
+        draft.setPhotoAccount("northfieldfc");
+        draft.setPhotoUpgradedAt(new java.util.Date());
+        draft.setPhotoLastRescanAt(new java.util.Date());
+        draft.setPhotoRescanCount(2);
+        when(draftReviewService.getPendingDrafts()).thenReturn(List.of(draft));
+        when(photoRescanService.isAvailable()).thenReturn(true);
+
+        String html = mockMvc.perform(browser(get("/posts/review"))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertTrue(html.contains("Search photos again"), html);
+        assertTrue(html.contains("(2 times)"), html);
+        assertTrue(html.contains("Photo found later"), html);
+        assertTrue(html.contains("@northfieldfc. Check the image before approving."), html);
+        assertTrue(html.contains("name=\"shownFirstImage\" value=\"https://s3/JamieRivers_standout_stat_image_1.jpg\""), html);
+    }
+
+    @Test
+    @WithMockUser
     public void playerSync_loggedInWithCsrf_startsSync() throws Exception {
         when(playerSyncService.start()).thenReturn(true);
         when(playerSyncService.getStatus()).thenReturn(new PlayerSyncService.SyncStatus(
@@ -253,6 +280,31 @@ public class SecurityConfigTest {
                         .param("photoUrl", "https://photos.example/p.jpg").param("licence", "CC BY"))
                 .andExpect(redirectedUrl("/posts/review"));
         verify(draftReviewService).usePhotoUrl(5, "https://photos.example/p.jpg", "CC BY");
+    }
+
+    @Test
+    public void reviewPhotoRescan_notLoggedIn_redirectsWithoutSearching() throws Exception {
+        mockMvc.perform(browser(post("/posts/review/5/photo/rescan")).with(csrf()))
+                .andExpect(redirectedUrlPattern("**/login"));
+        verify(photoRescanService, never()).rescanInBackground(anyInt());
+    }
+
+    @Test
+    @WithMockUser
+    public void reviewPhotoRescan_loggedInWithCsrf_startsSearch() throws Exception {
+        org.mockito.Mockito.when(photoRescanService.rescanInBackground(5)).thenReturn(new com.ko.footballupdater.services.PhotoRescanService.RescanResult(
+                com.ko.footballupdater.services.PhotoRescanService.Outcome.STARTED, "Searching"));
+        mockMvc.perform(browser(post("/posts/review/5/photo/rescan")).with(csrf()))
+                .andExpect(redirectedUrl("/posts/review"));
+        verify(photoRescanService).rescanInBackground(5);
+    }
+
+    @Test
+    @WithMockUser
+    public void reviewPhotoRescan_loggedInWithoutCsrf_forbidden() throws Exception {
+        mockMvc.perform(browser(post("/posts/review/5/photo/rescan")))
+                .andExpect(status().isForbidden());
+        verify(photoRescanService, never()).rescanInBackground(anyInt());
     }
 
     @Test
