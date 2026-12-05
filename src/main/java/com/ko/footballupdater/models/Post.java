@@ -213,28 +213,28 @@ public class Post {
     @Column(name = "editor_status", length = 16)
     private StageStatus editorStatus;
 
-    @Column(name = "editor_note", length = 500)
+    @Column(name = "editor_note", columnDefinition = "TEXT")
     private String editorNote;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "photo_status", length = 16)
     private StageStatus photoStatus;
 
-    @Column(name = "photo_note", length = 500)
+    @Column(name = "photo_note", columnDefinition = "TEXT")
     private String photoNote;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "caption_status", length = 16)
     private StageStatus captionStatus;
 
-    @Column(name = "caption_note", length = 500)
+    @Column(name = "caption_note", columnDefinition = "TEXT")
     private String captionNote;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "qa_status", length = 16)
     private StageStatus qaStatus;
 
-    @Column(name = "qa_note", length = 500)
+    @Column(name = "qa_note", columnDefinition = "TEXT")
     private String qaNote;
 
     public Post() {
