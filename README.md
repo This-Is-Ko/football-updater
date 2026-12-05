@@ -146,6 +146,17 @@ With the LLM enabled, vision QA checks each draft's rendered images and caption 
 issues (text overflow, clipped face, caption/stat mismatch, low quality, watermark) as warnings on the review page.
 It only flags issues, it never blocks approval or edits the post.
 
+Automatic summary drafts
+
+    SUMMARY_AUTO_ENABLED - Optional, default false. Build a summary draft from each of the editor's summary groups
+
+When on, each summary group the editor suggests (2 or more unposted, not rejected posts that aren't in a summary yet,
+at most `summary.auto.maxPosts`, default 12) becomes a summary draft in the review queue, with the default side image
+and the template caption. Its player posts show an "In summary #N" badge and are never put in another summary, even
+if that summary is rejected. Posting the summary takes its player posts out of the queue. A summary can't be approved
+once one of its players has been posted on her own. Create the new column with
+`src/main/resources/database/summary_drafts.sql`.
+
 Standout photo pipeline
 
     PHOTO_SOURCES - Optional, default NONE. Priority list of photo sources, like DATASOURCE_PRIORITY

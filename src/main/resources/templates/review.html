@@ -26,6 +26,7 @@
                     <span>
                         <span th:replace="~{fragments/draftStages.html :: state(${post})}"></span>
                         <span class="badge bg-secondary" th:text="${post.postType}"></span>
+                        <span th:if="${post.summaryPostId != null}" class="badge bg-info text-dark" th:text="${'In summary #' + post.summaryPostId}" title="Also in a summary draft, posting it on its own means the summary can't be posted"></span>
                         <span th:text="${#dates.format(post.dateGenerated, 'dd-MM-yyyy HH:mm')}"></span>
                     </span>
                 </div>

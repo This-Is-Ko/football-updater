@@ -59,7 +59,15 @@ public class EmailService {
                     .append("or open the full queue: ").append(reviewLinkService.reviewQueueUrl()).append("\n\n");
         }
         for (Post postHolder : posts) {
-            emailContent.append("############").append(postHolder.getPlayer().getName()).append(" - ").append(postHolder.getPlayerMatchPerformanceStats().getDataSourceSiteName().toString()).append(" - ").append(DateTimeHelper.getDateAsFormattedString(postHolder.getPlayerMatchPerformanceStats().getMatch().getDate())).append("############\n\n");
+            if (postHolder.getPlayer() == null || postHolder.getPlayerMatchPerformanceStats() == null) {
+                // Summary drafts have no player or match of their own
+                emailContent.append("############Summary post############\n\n");
+                if (postHolder.getLlmReason() != null) {
+                    emailContent.append(postHolder.getLlmReason()).append("\n");
+                }
+            } else {
+                emailContent.append("############").append(postHolder.getPlayer().getName()).append(" - ").append(postHolder.getPlayerMatchPerformanceStats().getDataSourceSiteName().toString()).append(" - ").append(DateTimeHelper.getDateAsFormattedString(postHolder.getPlayerMatchPerformanceStats().getMatch().getDate())).append("############\n\n");
+            }
 //            emailContent.append(postHolder.getCaption()).append("\n\n");
 //            if (!postHolder.getImagesUrls().isEmpty()) {
 //                emailContent.append("Stat image(s)\n").append(PostHelper.generateS3UrlList(postHolder)).append("\n");

@@ -31,6 +31,7 @@ import org.mockito.MockitoAnnotations;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -283,5 +284,65 @@ public class DraftReviewServiceTest {
 
         assertEquals(DraftStatus.PENDING_REVIEW, post.getDraftStatus());
         verify(postRepository).save(post);
+    }
+
+    private Post pendingSummary() {
+        Post summary = new Post();
+        summary.setId(50);
+        summary.setPostType(PostType.SUMMARY_POST);
+        summary.setDraftStatus(DraftStatus.PENDING_REVIEW);
+        summary.setImagesUrls(new ArrayList<>(List.of("https://s3/summary1.jpg")));
+        when(postService.getPostById(50)).thenReturn(summary);
+        return summary;
+    }
+
+    @Test
+    public void approve_summaryWithUnpostedMembers_uploads() throws Exception {
+        pendingSummary();
+        post.setSummaryPostId(50);
+        when(postRepository.findBySummaryPostId(50)).thenReturn(List.of(post));
+
+        draftReviewService.approve(50, "Summary caption");
+
+        verify(postService).uploadPost(any());
+    }
+
+    @Test
+    public void approve_summaryWithPostedMember_refusedWithoutUploading() throws Exception {
+        pendingSummary();
+        post.setSummaryPostId(50);
+        post.setPostedStatus(true);
+        when(postRepository.findBySummaryPostId(50)).thenReturn(List.of(post));
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> draftReviewService.approve(50, null));
+
+        assertTrue(ex.getMessage().contains("Jamie Rivers"));
+        verify(postService, never()).uploadPost(any());
+    }
+
+    @Test
+    public void restore_memberOfPostedSummary_refused() {
+        Post summary = pendingSummary();
+        summary.setPostedStatus(true);
+        post.setDraftStatus(DraftStatus.REJECTED);
+        post.setSummaryPostId(50);
+        when(postRepository.findById(50)).thenReturn(Optional.of(summary));
+
+        assertThrows(IllegalStateException.class, () -> draftReviewService.restore(7));
+
+        assertEquals(DraftStatus.REJECTED, post.getDraftStatus());
+    }
+
+    @Test
+    public void restore_memberOfRejectedSummary_backToPending() {
+        Post summary = pendingSummary();
+        summary.setDraftStatus(DraftStatus.REJECTED);
+        post.setDraftStatus(DraftStatus.REJECTED);
+        post.setSummaryPostId(50);
+        when(postRepository.findById(50)).thenReturn(Optional.of(summary));
+
+        draftReviewService.restore(7);
+
+        assertEquals(DraftStatus.PENDING_REVIEW, post.getDraftStatus());
     }
 }

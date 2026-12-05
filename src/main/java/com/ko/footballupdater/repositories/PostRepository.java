@@ -29,6 +29,11 @@ public interface PostRepository extends CrudRepository<Post, Integer> {
     List<Post> findByDraftStatusOrderByDateGeneratedDesc(DraftStatus draftStatus, Pageable pageable);
 
     /**
+     * Player posts put into the given summary post.
+     */
+    List<Post> findBySummaryPostId(Integer summaryPostId);
+
+    /**
      * Posts with any preparation stage in the given statuses, used to find drafts left unfinished by a restart.
      */
     @Query("select p from Post p where p.editorStatus in :statuses or p.photoStatus in :statuses"

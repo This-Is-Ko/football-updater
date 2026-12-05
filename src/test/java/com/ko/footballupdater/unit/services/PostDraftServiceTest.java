@@ -27,6 +27,7 @@ import com.ko.footballupdater.repositories.PostRepository;
 import com.ko.footballupdater.services.AmazonS3Service;
 import com.ko.footballupdater.services.ImageGeneratorService;
 import com.ko.footballupdater.services.PostDraftService;
+import com.ko.footballupdater.services.SummaryDraftService;
 import com.ko.footballupdater.unit.llm.LlmTestData;
 import com.ko.footballupdater.utils.PostHelper;
 import org.junit.jupiter.api.BeforeEach;
@@ -87,6 +88,8 @@ public class PostDraftServiceTest {
     private InstagramPostProperies instagramPostProperies;
     @Mock
     private PostHelper postHelper;
+    @Mock
+    private SummaryDraftService summaryDraftService;
 
     private Post post1;
     private Post post2;
@@ -423,5 +426,52 @@ public class PostDraftServiceTest {
         assertEquals("DONE/SKIPPED/SKIPPED/SKIPPED", stages(post1));
         assertEquals("left out by the editor", post1.getCaptionNote());
         assertEquals("Left out", post1.getStageBadges().get(0).text());
+    }
+
+    @Test
+    public void processNewPosts_summaryGroups_passedOnAfterPlayerDraftsAndReturned() {
+        Map<Integer, ValidatedEditorDecision> map = new java.util.HashMap<>();
+        map.put(1, new ValidatedEditorDecision(1, true, EditorPostType.SUMMARY_MEMBER, List.of(), "Fits a summary", true));
+        map.put(2, new ValidatedEditorDecision(2, true, EditorPostType.SUMMARY_MEMBER, List.of(), "Fits a summary", true));
+        List<ValidatedSummaryGroup> groups = List.of(new ValidatedSummaryGroup("Northfield", List.of(1, 2), "Same team"));
+        when(editorAgent.decide(anyList(), anyList())).thenReturn(new EditorResult(map, groups));
+        when(captionAgent.generateCaption(any(), anyList(), anyString(), any())).thenReturn(new CaptionAgent.CaptionResult("c", CaptionSource.TEMPLATE));
+        Post summary = new Post();
+        when(summaryDraftService.createDrafts(groups, List.of(post1, post2))).thenAnswer(invocation -> {
+            // Player drafts are finished before the summary is built
+            assertEquals(StageStatus.SKIPPED, post1.getPhotoStatus());
+            assertEquals(StageStatus.DONE, post2.getEditorStatus());
+            return List.of(summary);
+        });
+
+        List<Post> created = postDraftService.processNewPosts(List.of(post1, post2));
+
+        assertEquals(List.of(summary), created);
+    }
+
+    @Test
+    public void processNewPosts_summaryDraftsThrow_playerDraftsKept() {
+        givenDecisions(new ValidatedEditorDecision(1, true, EditorPostType.ALL_STAT, List.of(), "Solid", true));
+        when(captionAgent.generateCaption(any(), anyList(), anyString(), any())).thenReturn(new CaptionAgent.CaptionResult("c", CaptionSource.TEMPLATE));
+        when(summaryDraftService.createDrafts(anyList(), anyList())).thenThrow(new RuntimeException("boom"));
+
+        List<Post> created = postDraftService.processNewPosts(List.of(post1));
+
+        assertTrue(created.isEmpty());
+        assertEquals(DraftStatus.PENDING_REVIEW, post1.getDraftStatus());
+    }
+
+    @Test
+    public void processNewPosts_contextLeavesOutPostsAlreadyInSummary() {
+        Post linked = LlmTestData.post(3, "Robin Hale");
+        linked.setSummaryPostId(50);
+        Post free = LlmTestData.post(4, "Sam Lake");
+        when(postRepository.findByPostedStatusOrderByDateGeneratedDesc(eq(false), any())).thenReturn(List.of(linked, free));
+        givenDecisions(new ValidatedEditorDecision(1, true, EditorPostType.ALL_STAT, List.of(), "Solid", true));
+        when(captionAgent.generateCaption(any(), anyList(), anyString(), any())).thenReturn(new CaptionAgent.CaptionResult("c", CaptionSource.TEMPLATE));
+
+        postDraftService.processNewPosts(List.of(post1));
+
+        verify(editorAgent).decide(List.of(post1), List.of(free));
     }
 }

@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -92,6 +93,7 @@ public class DraftReviewService {
             if (imageUrls.isEmpty()) {
                 throw new IllegalStateException("Post has no images to upload");
             }
+            requireNoMemberPosted(post);
 
             UploadPostDto uploadPostDto = new UploadPostDto();
             uploadPostDto.setPostId(postId);
@@ -206,6 +208,23 @@ public class DraftReviewService {
         }
     }
 
+    /**
+     * A summary can't be posted once one of its players has been posted on her own, it would post her twice.
+     */
+    private void requireNoMemberPosted(Post post) {
+        if (!SummaryDraftService.isSummary(post) || post.getId() == null) {
+            return;
+        }
+        List<String> posted = postRepository.findBySummaryPostId(post.getId()).stream()
+                .filter(Post::isPostedStatus)
+                .map(member -> member.getPlayer() != null ? member.getPlayer().getName() : "#" + member.getId())
+                .toList();
+        if (!posted.isEmpty()) {
+            throw new IllegalStateException("Already posted on their own: " + String.join(", ", posted)
+                    + ". Reject this summary and make a new one without them");
+        }
+    }
+
     public void reject(Integer postId) {
         Post post = postService.getPostById(postId);
         if (!DraftStatus.PENDING_REVIEW.equals(post.getDraftStatus())) {
@@ -224,6 +243,12 @@ public class DraftReviewService {
         Post post = postService.getPostById(postId);
         if (!DraftStatus.REJECTED.equals(post.getDraftStatus()) || post.isPostedStatus()) {
             throw new IllegalStateException("Only rejected, unposted drafts can be restored");
+        }
+        if (post.getSummaryPostId() != null) {
+            Optional<Post> summary = postRepository.findById(post.getSummaryPostId());
+            if (summary.isPresent() && summary.get().isPostedStatus()) {
+                throw new IllegalStateException("This player was posted in summary #" + post.getSummaryPostId());
+            }
         }
         post.setDraftStatus(DraftStatus.PENDING_REVIEW);
         postRepository.save(post);

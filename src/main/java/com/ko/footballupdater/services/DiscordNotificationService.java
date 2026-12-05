@@ -190,6 +190,9 @@ public class DiscordNotificationService {
     }
 
     private static String title(Post post) {
+        if (post.getPlayer() == null && SummaryDraftService.isSummary(post)) {
+            return "Summary post";
+        }
         return post.getPlayer() != null && post.getPlayer().getName() != null ? post.getPlayer().getName() : "Unknown player";
     }
 
