@@ -17,6 +17,7 @@
                     <strong th:text="${post.player != null ? post.player.name : 'Summary post'}"></strong>
                     <span th:replace="~{fragments/draftStages.html :: state(${post})}"></span>
                     <span class="badge bg-secondary" th:text="${post.postType}"></span>
+                    <span th:if="${post.summaryPostId != null}" class="badge bg-info text-dark" th:text="${'In summary #' + post.summaryPostId}" title="Also in a summary draft, posting it on its own means the summary can't be posted"></span>
                 </p>
                 <p class="text-muted small mb-2"
                    th:if="${post.playerMatchPerformanceStats != null AND post.playerMatchPerformanceStats.match != null}"

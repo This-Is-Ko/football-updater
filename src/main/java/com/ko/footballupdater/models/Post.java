@@ -111,6 +111,13 @@ public class Post {
     private DraftStatus draftStatus;
 
     /**
+     * The summary draft this player post was put into, or null. A linked post is never put into another
+     * automatic summary, whatever happened to that summary.
+     */
+    @Column(name = "summary_post_id")
+    private Integer summaryPostId;
+
+    /**
      * Why the editor (LLM or rule-based fallback) picked this post type and stats, shown to the reviewer.
      */
     @Column(name = "llm_reason", columnDefinition = "TEXT")

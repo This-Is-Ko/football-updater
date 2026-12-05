@@ -94,12 +94,16 @@ public class PostDraftService {
     @Autowired
     private PostHelper postHelper;
 
+    @Autowired
+    private SummaryDraftService summaryDraftService;
+
     /**
      * @param newPosts posts created by this player update, already saved so they have ids
+     * @return summary drafts built from the editor's summary groups, empty when automatic summaries are off
      */
-    public void processNewPosts(List<Post> newPosts) {
+    public List<Post> processNewPosts(List<Post> newPosts) {
         if (newPosts == null || newPosts.isEmpty()) {
-            return;
+            return new ArrayList<>();
         }
         // Drafts show in the review queue straight away, with every stage pending, and are saved as each stage moves
         for (Post post : newPosts) {
@@ -113,8 +117,9 @@ public class PostDraftService {
         }
 
         Set<Integer> finished = new HashSet<>();
+        EditorResult editorResult;
         try {
-            prepareDrafts(newPosts, finished);
+            editorResult = prepareDrafts(newPosts, finished);
         } finally {
             // Nothing is left pending if preparing stopped early, so the reviewer isn't kept waiting
             for (Post post : newPosts) {
@@ -124,9 +129,16 @@ public class PostDraftService {
                 }
             }
         }
+        // After the player drafts, so a summary only uses posts the editor kept
+        try {
+            return summaryDraftService.createDrafts(editorResult.summaryGroups(), newPosts);
+        } catch (Exception ex) {
+            log.atWarn().setMessage("Unable to build summary drafts").setCause(ex).log();
+            return new ArrayList<>();
+        }
     }
 
-    private void prepareDrafts(List<Post> newPosts, Set<Integer> finished) {
+    private EditorResult prepareDrafts(List<Post> newPosts, Set<Integer> finished) {
         EditorResult editorResult = editorAgent.decide(newPosts, loadContextPosts(newPosts));
         Map<Integer, String> summaryNotes = summaryGroupNotes(editorResult.summaryGroups(), newPosts);
 
@@ -223,6 +235,7 @@ public class PostDraftService {
                 finished.add(post.getId());
             }
         }
+        return editorResult;
     }
 
     private static void setEditorStage(Post post, ValidatedEditorDecision decision) {
@@ -306,7 +319,9 @@ public class PostDraftService {
             return postRepository.findByPostedStatusOrderByDateGeneratedDesc(false, PageRequest.of(0, limit)).stream()
                     .filter(post -> !newIds.contains(post.getId()))
                     .filter(post -> post.getPlayer() != null && post.getPlayerMatchPerformanceStats() != null)
-                    .filter(post -> !PostType.SUMMARY_POST.equals(post.getPostType()) && !PostType.SUMMARY_WITH_STANDOUT_IMAGE_POST.equals(post.getPostType()))
+                    .filter(post -> !SummaryDraftService.isSummary(post))
+                    // Already in a summary, so not suggested for another one
+                    .filter(post -> post.getSummaryPostId() == null)
                     .filter(post -> !DraftStatus.REJECTED.equals(post.getDraftStatus()))
                     .toList();
         } catch (Exception ex) {
