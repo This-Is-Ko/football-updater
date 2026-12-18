@@ -21,3 +21,6 @@
 .draft-stage-name                { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: #6c757d; }
 .draft-stage .badge              { font-size: 0.85rem; white-space: normal; text-align: left; }
 .draft-stage-note                { font-size: 0.8rem; color: #6c757d; margin-top: 2px; overflow-wrap: anywhere; }
+.draft-stage-retry               { margin-top: 2px; }
+.draft-stage-retry .btn          { padding: 0 6px; font-size: 0.8rem; }
+.draft-stage-retry .btn-link     { padding-left: 0; text-decoration: underline; }

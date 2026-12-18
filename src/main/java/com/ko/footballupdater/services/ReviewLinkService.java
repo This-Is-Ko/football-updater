@@ -71,6 +71,16 @@ public class ReviewLinkService {
      * post is still pending review
      */
     public Optional<Post> resolve(String token) {
+        return resolveForView(token)
+                .filter(post -> DraftStatus.PENDING_REVIEW.equals(post.getDraftStatus()))
+                .filter(post -> !post.isPostedStatus());
+    }
+
+    /**
+     * Like {@link #resolve(String)} but whatever the draft's status, so the phone page can say a draft was rejected
+     * or posted instead of calling the link expired. Never use it to approve or reject.
+     */
+    public Optional<Post> resolveForView(String token) {
         if (!isEnabled() || token == null) {
             return Optional.empty();
         }
@@ -96,8 +106,6 @@ public class ReviewLinkService {
             return Optional.empty();
         }
         return postRepository.findById(postId)
-                .filter(post -> DraftStatus.PENDING_REVIEW.equals(post.getDraftStatus()))
-                .filter(post -> !post.isPostedStatus())
                 .filter(post -> post.getReviewLinkNonce() != null
                         && MessageDigest.isEqual(post.getReviewLinkNonce().getBytes(StandardCharsets.US_ASCII),
                         parts[2].getBytes(StandardCharsets.US_ASCII)));

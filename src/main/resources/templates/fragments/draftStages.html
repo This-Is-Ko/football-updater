@@ -1,16 +1,33 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org">
     <body>
-        <!-- One badge per preparation stage: pending, running, or what it came to, with the reason underneath -->
-        <div th:fragment="strip(post)" class="draft-stages">
+        <!-- One badge per preparation stage: pending, running, or what it came to, with the reason underneath.
+             With a retryUrl, stages that can run again get a Retry (failed or fell back) or Redo button. -->
+        <div th:fragment="strip(post, retryUrl)" class="draft-stages">
             <div th:each="badge : ${post.stageBadges}" class="draft-stage">
                 <div class="draft-stage-name" th:text="${badge.stage}"></div>
                 <span class="badge" th:classappend="${badge.cssClass}">
                     <span th:if="${badge.running}" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span><span th:text="${badge.text}"></span>
                 </span>
                 <div th:if="${badge.note != null}" class="draft-stage-note" th:text="${badge.note}"></div>
+                <form th:if="${retryUrl != null AND badge.retryStage != null}" method="post" th:action="${retryUrl}" class="draft-stage-retry"
+                      th:attr="onsubmit=${badge.retryStage.name() == 'EDITOR'} ? 'return confirm(&quot;Redo the editor for this post? It can change the post type and redoes the photo, caption and QA.&quot;)' : null">
+                    <input type="hidden" name="stage" th:value="${badge.retryStage.name()}">
+                    <button type="submit" class="btn btn-sm"
+                            th:classappend="${badge.retryHighlighted} ? 'btn-outline-warning' : 'btn-link text-muted'"
+                            th:title="${badge.retryHighlighted ? 'Run ' + badge.stage + ' again' : 'Run ' + badge.stage + ' again for a new result'}"
+                            th:text="${badge.retryLabel}">Retry</button>
+                </form>
             </div>
         </div>
+
+        <!-- Runs every stage that failed or fell back -->
+        <form th:fragment="retryFailed(post, retryUrl, buttonClass)" th:if="${retryUrl != null AND post.retryFailedAvailable}"
+              method="post" th:action="${retryUrl}" class="d-inline">
+            <input type="hidden" name="stage" value="FAILED">
+            <button type="submit" class="btn btn-outline-warning" th:classappend="${buttonClass}"
+                    onclick="this.disabled=true; this.form.submit();">Retry failed stages</button>
+        </form>
 
         <!-- Overall state of the draft: processing, needs attention or ready -->
         <span th:fragment="state(post)" th:with="state=${post.draftStateBadge}" class="badge" th:classappend="${state.cssClass}"

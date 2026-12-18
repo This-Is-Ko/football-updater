@@ -24,6 +24,7 @@
                 <div class="card-header d-flex flex-row justify-content-between">
                     <strong th:text="${post.player != null ? post.player.name : 'Summary post'}"></strong>
                     <span>
+                        <form th:replace="~{fragments/draftStages.html :: retryFailed(${post}, @{/posts/review/{id}/retry(id=${post.id})}, 'btn-sm py-0 me-1')}"></form>
                         <span th:replace="~{fragments/draftStages.html :: state(${post})}"></span>
                         <span class="badge bg-secondary" th:text="${post.postType}"></span>
                         <span th:if="${post.summaryPostId != null}" class="badge bg-info text-dark" th:text="${'In summary #' + post.summaryPostId}" title="Also in a summary draft, posting it on its own means the summary can't be posted"></span>
@@ -31,7 +32,7 @@
                     </span>
                 </div>
                 <div class="card-body">
-                    <div th:replace="~{fragments/draftStages.html :: strip(${post})}"></div>
+                    <div th:replace="~{fragments/draftStages.html :: strip(${post}, @{/posts/review/{id}/retry(id=${post.id})})}"></div>
                     <p th:if="${post.playerMatchPerformanceStats != null AND post.playerMatchPerformanceStats.match != null}"
                        th:text="${post.playerMatchPerformanceStats.match.homeTeamName + ' vs ' + post.playerMatchPerformanceStats.match.awayTeamName}"></p>
                     <p><strong>Editor reason:</strong> <span th:text="${post.llmReasonSummary}"></span></p>

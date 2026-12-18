@@ -7,6 +7,7 @@ import com.ko.footballupdater.models.DraftStages.Tone;
 import com.ko.footballupdater.models.DraftStatus;
 import com.ko.footballupdater.models.Post;
 import com.ko.footballupdater.models.PostType;
+import com.ko.footballupdater.models.RetryStage;
 import com.ko.footballupdater.models.StageStatus;
 import com.ko.footballupdater.unit.llm.LlmTestData;
 import org.junit.jupiter.api.BeforeEach;
@@ -177,5 +178,80 @@ public class DraftStagesTest {
         post.setQaStage(StageStatus.FAILED, longNote);
         assertEquals(500, post.getQaNote().length());
         assertTrue(post.getQaNote().endsWith("…"));
+    }
+
+    private void llmDown() {
+        post.setFeaturedStats(new java.util.ArrayList<>(List.of("goals")));
+        post.setEditorStage(StageStatus.FALLBACK, "LLM call failed: 502, rule-based pick");
+        post.setPhotoStage(StageStatus.SKIPPED, "not a standout pick");
+        post.setCaptionStage(StageStatus.FALLBACK, "LLM call failed: 502");
+        post.setQaStage(StageStatus.FAILED, "QA call failed: 502");
+    }
+
+    @Test
+    public void retry_failedAndFallbackStagesHighlighted_skippedPhotoHasNoButton() {
+        llmDown();
+
+        assertEquals(RetryStage.EDITOR, badge("Editor").retryStage());
+        assertTrue(badge("Editor").isRetryHighlighted());
+        assertEquals("Retry", badge("Editor").getRetryLabel());
+        assertNull(badge("Photo").retryStage());
+        assertTrue(badge("Caption").isRetryHighlighted());
+        assertTrue(badge("Vision QA").isRetryHighlighted());
+        assertTrue(post.isRetryFailedAvailable());
+        assertEquals(List.of(RetryStage.EDITOR), DraftStages.failedStages(post));
+    }
+
+    @Test
+    public void retry_doneStagesGetAMutedRedo() {
+        post.setFeaturedStats(new java.util.ArrayList<>(List.of("goals")));
+        allStages(StageStatus.DONE);
+
+        assertEquals(RetryStage.PHOTO, badge("Photo").retryStage());
+        assertFalse(badge("Photo").isRetryHighlighted());
+        assertEquals("Redo", badge("Caption").getRetryLabel());
+        assertFalse(post.isRetryFailedAvailable());
+        assertTrue(DraftStages.failedStages(post).isEmpty());
+    }
+
+    @Test
+    public void retry_photoCrossCheckFailed_highlighted() {
+        post.setFeaturedStats(new java.util.ArrayList<>(List.of("goals")));
+        allStages(StageStatus.DONE);
+        post.setPhotoMatchNotes("Face similarity 0.75\nJersey and name cross-check failed");
+
+        assertTrue(badge("Photo").isRetryHighlighted());
+        assertEquals(List.of(RetryStage.PHOTO, RetryStage.QA), DraftStages.failedStages(post));
+    }
+
+    @Test
+    public void retry_noButtons_whileProcessingRejectedUntrackedOrSkippedOnPurpose() {
+        llmDown();
+        post.setQaStage(StageStatus.RUNNING, null);
+        assertTrue(post.getStageBadges().stream().allMatch(b -> b.retryStage() == null));
+        assertFalse(post.isRetryFailedAvailable());
+
+        llmDown();
+        post.setDraftStatus(DraftStatus.REJECTED);
+        assertTrue(post.getStageBadges().stream().allMatch(b -> b.retryStage() == null));
+
+        post.setDraftStatus(DraftStatus.PENDING_REVIEW);
+        post.setCaptionStage(StageStatus.SKIPPED, "LLM is off");
+        post.setQaStage(StageStatus.SKIPPED, "no images to check");
+        assertNull(badge("Caption").retryStage());
+        assertNull(badge("Vision QA").retryStage());
+
+        Post untracked = LlmTestData.post(2, "Casey Moor");
+        untracked.setDraftStatus(DraftStatus.PENDING_REVIEW);
+        assertTrue(untracked.getStageBadges().stream().allMatch(b -> b.retryStage() == null));
+    }
+
+    @Test
+    public void retry_failedStages_qaAddedAfterAFailedCaption() {
+        llmDown();
+        post.setEditorStage(StageStatus.DONE, null);
+        post.setQaStage(StageStatus.DONE, null);
+
+        assertEquals(List.of(RetryStage.CAPTION, RetryStage.QA), DraftStages.failedStages(post));
     }
 }

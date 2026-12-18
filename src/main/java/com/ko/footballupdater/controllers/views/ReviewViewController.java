@@ -1,7 +1,9 @@
 package com.ko.footballupdater.controllers.views;
 
 import com.ko.footballupdater.models.Post;
+import com.ko.footballupdater.models.RetryStage;
 import com.ko.footballupdater.services.DraftReviewService;
+import com.ko.footballupdater.services.DraftStageRetryService;
 import com.ko.footballupdater.services.FacebookApiService;
 import com.ko.footballupdater.utils.MessageType;
 import lombok.extern.slf4j.Slf4j;
@@ -30,6 +32,9 @@ public class ReviewViewController {
 
     @Autowired
     private FacebookApiService facebookApiService;
+
+    @Autowired
+    private DraftStageRetryService draftStageRetryService;
 
     @GetMapping("")
     public String getReviewQueue(Model model) {
@@ -79,6 +84,20 @@ public class ReviewViewController {
         } catch (Exception ex) {
             log.atError().setMessage("Marking photo permission failed").setCause(ex).addKeyValue("postId", postId).log();
             addMessage(redirectAttributes, "Marking photo permission failed - " + ex.getMessage(), MessageType.ERROR);
+        }
+        return "redirect:/posts/review";
+    }
+
+    @PostMapping("/{postId}/retry")
+    public String retry(@PathVariable("postId") Integer postId, @RequestParam("stage") RetryStage stage,
+                        RedirectAttributes redirectAttributes) {
+        try {
+            List<RetryStage> stages = draftStageRetryService.startRetry(postId, stage);
+            addMessage(redirectAttributes, "Retrying " + DraftStageRetryService.describe(stages) + " for post #" + postId
+                    + ". The page updates as each stage finishes.", MessageType.SUCCESS);
+        } catch (Exception ex) {
+            log.atWarn().setMessage("Retrying draft stage failed").setCause(ex).addKeyValue("postId", postId).log();
+            addMessage(redirectAttributes, "Retry failed - " + ex.getMessage(), MessageType.ERROR);
         }
         return "redirect:/posts/review";
     }
