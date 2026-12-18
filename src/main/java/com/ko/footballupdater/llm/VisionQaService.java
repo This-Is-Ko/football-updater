@@ -46,7 +46,7 @@ public class VisionQaService {
             You get the post's images in order (image 1 is the first slide) and its caption and stats.
             Report only real, visible problems:
             - TEXT_OVERFLOW: text cut off at an edge, overlapping other text, or unreadable on the background.
-            - FACE_CLIPPED: the player's face or head cut off by the crop.
+            - FACE_CLIPPED: a player's face or head cut off by the crop, including the top of the head or hair cut by the top edge.
             - STAT_CAPTION_MISMATCH: the caption states something the images or stats contradict.
             - LOW_QUALITY: blurry, pixelated or badly stretched images.
             - WATERMARK: a visible watermark or another publisher's logo.
