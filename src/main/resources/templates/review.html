@@ -87,6 +87,10 @@
                         </form>
                         <span class="small">Or replace the photo with "Use photo URL" below.</span>
                     </div>
+                    <div th:if="${post.photoUpgradedAt != null}" class="alert alert-info" role="alert">
+                        <strong>Photo found later</strong>
+                        <span th:text="${'- a search on ' + #dates.format(post.photoUpgradedAt, 'dd-MM-yyyy HH:mm') + ' replaced the standout photo with ' + (post.photoAccount != null ? '@' + post.photoAccount : post.photoSourceName) + '. Check the image before approving.'}"></span>
+                    </div>
                     <div th:if="${post.photoSourceUrl != null AND post.photoMatchFlagged != null AND post.photoMatchFlagged}" class="alert alert-danger" role="alert">
                         <strong>Check the player in this photo</strong>
                         <span th:text="${'(match confidence ' + #numbers.formatDecimal(post.photoMatchConfidence, 1, 2) + ')'}"></span>
@@ -104,6 +108,7 @@
                         <p th:if="${#lists.isEmpty(post.imagesUrls)}">No images - this post can't be approved until it has images.</p>
                     </div>
                     <form method="post" th:action="@{/posts/review/{id}/approve(id=${post.id})}">
+                        <input type="hidden" name="shownFirstImage" th:if="${not #lists.isEmpty(post.imagesUrls)}" th:value="${post.imagesUrls[0]}">
                         <div class="mb-3">
                             <label th:for="'caption-' + ${post.id}">Caption:</label>
                             <textarea th:id="'caption-' + ${post.id}" name="caption" rows="6" th:text="${post.caption}" class="form-control"></textarea>
@@ -135,6 +140,8 @@
                                     onclick="this.disabled=true; this.form.submit();">Use photo URL</button>
                         </div>
                     </form>
+                    <p class="small text-muted mt-2 mb-0" th:if="${post.photoLastRescanAt != null}"
+                       th:text="${'Photos searched again on a schedule, last ' + #dates.format(post.photoLastRescanAt, 'dd-MM HH:mm') + ' (' + post.photoRescanCount + (post.photoRescanCount == 1 ? ' time)' : ' times)')}"></p>
                     <form method="post" th:action="@{/posts/review/{id}/reject(id=${post.id})}" class="mt-2">
                         <button class="btn btn-danger action-button" type="submit" th:disabled="${post.processing}">Reject</button>
                     </form>

@@ -245,6 +245,25 @@ public class DraftStageRetryServiceTest {
     }
 
     @Test
+    public void draftHeldByPhotoSearch_refusedAndLockKept() {
+        allDone();
+        com.ko.footballupdater.services.DraftLocks locks =
+                (com.ko.footballupdater.services.DraftLocks) ReflectionTestUtils.getField(service, "draftLocks");
+        locks.tryLock(7);
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> service.startRetry(7, RetryStage.CAPTION));
+
+        assertTrue(ex.getMessage().contains("Another action"), ex.getMessage());
+        assertTrue(queued.isEmpty());
+        verify(postRepository, never()).save(any());
+        assertTrue(locks.isLocked(7), "the other action keeps its lock");
+
+        locks.unlock(7);
+        service.startRetry(7, RetryStage.CAPTION);
+        assertFalse(locks.isLocked(7));
+    }
+
+    @Test
     public void failed_editorFellBack_runsEditorThenEveryStageAfterIt() {
         givenEditorDecision(new ValidatedEditorDecision(7, true, EditorPostType.ALL_STAT, List.of(), "Solid game", true));
         when(postDraftService.applyEditorDecision(any(), any(), any())).thenAnswer(inv -> {

@@ -89,13 +89,14 @@ public class PhoneReviewViewController {
     @PostMapping("/{token}/approve")
     public String approve(@PathVariable("token") String token,
                           @RequestParam(value = "caption", required = false) String caption,
-                          @RequestParam(value = "imageCount", required = false) Integer imageCount, Model model) {
+                          @RequestParam(value = "imageCount", required = false) Integer imageCount,
+                          @RequestParam(value = "shownFirstImage", required = false) String shownFirstImage, Model model) {
         Optional<Post> post = reviewLinkService.consume(token);
         if (post.isEmpty()) {
             return result(model, "This link has expired or was already used.", false);
         }
         try {
-            draftReviewService.approve(post.get().getId(), caption, imageCount);
+            draftReviewService.approve(post.get().getId(), caption, imageCount, shownFirstImage);
             return result(model, "Approved and posted to Instagram.", true);
         } catch (Exception ex) {
             log.atError().setMessage("Approving draft from phone link failed").setCause(ex).addKeyValue("postId", post.get().getId()).log();

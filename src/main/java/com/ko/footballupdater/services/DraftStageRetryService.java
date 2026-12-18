@@ -68,6 +68,10 @@ public class DraftStageRetryService {
     @Autowired
     private OpenEntityManagerRunner openEntityManagerRunner;
 
+    // Spring injects the shared bean, the default is for unit tests
+    @Autowired
+    private DraftLocks draftLocks = new DraftLocks();
+
     // Posts with a retry queued or running, so one post never has two at once
     private final Set<Integer> inProgress = ConcurrentHashMap.newKeySet();
 
@@ -99,22 +103,32 @@ public class DraftStageRetryService {
         if (postId == null || stage == null) {
             throw new IllegalStateException("Choose a draft and a stage to retry");
         }
-        Post post = postService.getPostById(postId);
-        requireRetryable(post);
-        List<RetryStage> stages = plan(post, stage);
-        if (!inProgress.add(postId)) {
-            throw new IllegalStateException("This draft is already being retried");
+        // Held while checking and marking the stages, so a review action or the scheduled photo search can't load
+        // the draft in between. Once marked, the running stages hold them off.
+        if (!draftLocks.tryLock(postId)) {
+            throw new IllegalStateException("Another action is running on this draft (approving or a photo search), try again in a moment");
         }
+        List<RetryStage> stages;
         try {
-            Snapshot before = Snapshot.of(post);
-            markStages(post, stages);
-            postRepository.save(post);
-            // The reviewer asked, so try the server even if it looked down a moment ago
-            llmClient.clearUnavailable();
-            executor.execute(() -> run(postId, stages, before));
-        } catch (RuntimeException ex) {
-            inProgress.remove(postId);
-            throw ex;
+            Post post = postService.getPostById(postId);
+            requireRetryable(post);
+            stages = plan(post, stage);
+            if (!inProgress.add(postId)) {
+                throw new IllegalStateException("This draft is already being retried");
+            }
+            try {
+                Snapshot before = Snapshot.of(post);
+                markStages(post, stages);
+                postRepository.save(post);
+                // The reviewer asked, so try the server even if it looked down a moment ago
+                llmClient.clearUnavailable();
+                executor.execute(() -> run(postId, stages, before));
+            } catch (RuntimeException ex) {
+                inProgress.remove(postId);
+                throw ex;
+            }
+        } finally {
+            draftLocks.unlock(postId);
         }
         log.atInfo().setMessage("Draft stage retry queued").addKeyValue("postId", postId).addKeyValue("stages", stages).log();
         return stages;

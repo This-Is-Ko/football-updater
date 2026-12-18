@@ -4,7 +4,7 @@ import com.ko.footballupdater.configuration.ImageGeneratorProperties;
 import com.ko.footballupdater.llm.VisionQaService;
 import com.ko.footballupdater.models.DraftStatus;
 import com.ko.footballupdater.models.PhotoPermissionStatus;
-import com.ko.footballupdater.models.PostType;
+import com.ko.footballupdater.models.PhotoTier;
 import com.ko.footballupdater.models.form.StatisticEntryGenerateDto;
 import com.ko.footballupdater.photo.PhotoPipelineService;
 import com.ko.footballupdater.models.Post;
@@ -21,8 +21,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Approval queue actions for generated drafts.
@@ -57,8 +55,16 @@ public class DraftReviewService {
     @Autowired
     private PhotoSourceAccountService photoSourceAccountService;
 
-    // Posts currently being approved, guards against double submits posting twice
-    private final Set<Integer> approvalsInProgress = ConcurrentHashMap.newKeySet();
+    // Guards against double submits posting twice, and against the photo re-scan changing a draft being approved.
+    // Spring injects the shared bean, the default is for unit tests.
+    @Autowired
+    private DraftLocks draftLocks = new DraftLocks();
+
+    /**
+     * The featured stats of a draft and the entries drawn on its standout image.
+     */
+    public record StandoutStats(List<String> featuredStats, List<StatisticEntryGenerateDto> selectedStats) {
+    }
 
     public List<Post> getPendingDrafts() {
         return postRepository.findByDraftStatusOrderByDateGeneratedDesc(DraftStatus.PENDING_REVIEW, PageRequest.of(0, PAGE_SIZE));
@@ -76,9 +82,15 @@ public class DraftReviewService {
      *                   the standout image only
      */
     public void approve(Integer postId, String caption, Integer imageCount) throws Exception {
-        if (!approvalsInProgress.add(postId)) {
-            throw new IllegalStateException("Post is already being approved");
-        }
+        approve(postId, caption, imageCount, null);
+    }
+
+    /**
+     * @param shownFirstImage the first image URL the review page showed, null to skip the check. Approval is refused
+     *                        when it no longer matches, for example after the scheduled photo search found a better photo.
+     */
+    public void approve(Integer postId, String caption, Integer imageCount, String shownFirstImage) throws Exception {
+        lock(postId);
         try {
             Post post = postService.getPostById(postId);
             if (!DraftStatus.PENDING_REVIEW.equals(post.getDraftStatus())) {
@@ -94,6 +106,10 @@ public class DraftReviewService {
             List<String> imageUrls = post.getImagesUrls();
             if (imageUrls.isEmpty()) {
                 throw new IllegalStateException("Post has no images to upload");
+            }
+            if (shownFirstImage != null && !shownFirstImage.equals(imageUrls.get(0))) {
+                throw new IllegalStateException("The standout image changed since the page was opened (a newer photo was found),"
+                        + " check it again before approving");
             }
             if (imageCount != null && (imageCount < 1 || imageCount > imageUrls.size())) {
                 throw new IllegalArgumentException("Pick between 1 and " + imageUrls.size() + " images to post");
@@ -117,7 +133,13 @@ public class DraftReviewService {
             log.atInfo().setMessage("Draft approved and posted to Instagram").addKeyValue("postId", postId)
                     .addKeyValue("imagesPosted", postedCount).addKeyValue("imagesTotal", imageUrls.size()).log();
         } finally {
-            approvalsInProgress.remove(postId);
+            draftLocks.unlock(postId);
+        }
+    }
+
+    private void lock(Integer postId) {
+        if (!draftLocks.tryLock(postId)) {
+            throw new IllegalStateException("Another action is running on this draft (approving or a photo search), try again in a moment");
         }
     }
 
@@ -126,11 +148,29 @@ public class DraftReviewService {
      * regenerate the standout image, store the source and licence, and re-run vision QA.
      */
     public void usePhotoUrl(Integer postId, String photoUrl, String licence) throws Exception {
-        Post post = postService.getPostById(postId);
-        if (!DraftStatus.PENDING_REVIEW.equals(post.getDraftStatus())) {
-            throw new IllegalStateException("Post is not pending review");
+        lock(postId);
+        try {
+            Post post = postService.getPostById(postId);
+            if (!DraftStatus.PENDING_REVIEW.equals(post.getDraftStatus())) {
+                throw new IllegalStateException("Post is not pending review");
+            }
+            requireNotProcessing(post);
+            StandoutStats stats = standoutStats(post);
+            PhotoPipelineService.SelectedPhoto photo = photoPipelineService.prepareManualPhoto(post, photoUrl, licence);
+            regenerateStandout(post, stats, photo);
+            postRepository.save(post);
+            log.atInfo().setMessage("Standout image regenerated with reviewer photo").addKeyValue("postId", postId).log();
+        } finally {
+            draftLocks.unlock(postId);
         }
-        requireNotProcessing(post);
+    }
+
+    /**
+     * The stats to draw on a player draft's standout image: its featured stats, or the rule-based highlights.
+     *
+     * @throws IllegalStateException when the draft can't have a standout image
+     */
+    public StandoutStats standoutStats(Post post) {
         if (post.getPlayer() == null || post.getPlayerMatchPerformanceStats() == null) {
             throw new IllegalStateException("Only player posts can use a photo");
         }
@@ -145,22 +185,25 @@ public class DraftReviewService {
         if (selectedStats.isEmpty()) {
             throw new IllegalStateException("No stats to feature on the standout image");
         }
+        return new StandoutStats(featuredStats, selectedStats);
+    }
 
-        PhotoPipelineService.SelectedPhoto photo = photoPipelineService.prepareManualPhoto(post, photoUrl, licence);
+    /**
+     * Draw the standout image on the photo in place of the current standout image, record the photo and re-run
+     * vision QA. The caller saves the post.
+     */
+    public void regenerateStandout(Post post, StandoutStats stats, PhotoPipelineService.SelectedPhoto photo) throws Exception {
         // Replace an existing standout image instead of adding another one
-        if (PostType.STANDOUT_STATS_POST.equals(post.getPostType()) && !post.getImagesUrls().isEmpty()
-                && post.getImagesUrls().get(0).contains("_standout_stat_image_")) {
+        if (PhotoTier.hasStandoutImage(post)) {
             List<String> urls = new ArrayList<>(post.getImagesUrls());
             urls.remove(0);
             post.setImagesUrls(urls);
         }
-        postDraftService.renderStandout(post, selectedStats, photo);
+        postDraftService.renderStandout(post, stats.selectedStats(), photo);
         if (post.getFeaturedStats().isEmpty()) {
-            post.setFeaturedStats(new ArrayList<>(featuredStats));
+            post.setFeaturedStats(new ArrayList<>(stats.featuredStats()));
         }
         visionQaService.review(post);
-        postRepository.save(post);
-        log.atInfo().setMessage("Standout image regenerated with reviewer photo").addKeyValue("postId", postId).log();
     }
 
     /**
@@ -184,6 +227,15 @@ public class DraftReviewService {
      * photos). With alwaysAllow, the account becomes GRANTED so its photos are used without asking next time.
      */
     public void grantPhotoPermission(Integer postId, String account, boolean alwaysAllow) {
+        lock(postId);
+        try {
+            grantPhotoPermissionLocked(postId, account, alwaysAllow);
+        } finally {
+            draftLocks.unlock(postId);
+        }
+    }
+
+    private void grantPhotoPermissionLocked(Integer postId, String account, boolean alwaysAllow) {
         Post post = postService.getPostById(postId);
         if (!DraftStatus.PENDING_REVIEW.equals(post.getDraftStatus())) {
             throw new IllegalStateException("Post is not pending review");
@@ -209,7 +261,7 @@ public class DraftReviewService {
      * Review actions wait until the draft is prepared: the preparation saves the whole post when a stage finishes,
      * which would undo a change made in the meantime.
      */
-    private static void requireNotProcessing(Post post) {
+    public static void requireNotProcessing(Post post) {
         if (post.isProcessing()) {
             throw new IllegalStateException("The draft is still being prepared (waiting for " + post.getWaitingFor()
                     + "), try again when it's ready");
@@ -234,14 +286,19 @@ public class DraftReviewService {
     }
 
     public void reject(Integer postId) {
-        Post post = postService.getPostById(postId);
-        if (!DraftStatus.PENDING_REVIEW.equals(post.getDraftStatus())) {
-            throw new IllegalStateException("Post is not pending review");
+        lock(postId);
+        try {
+            Post post = postService.getPostById(postId);
+            if (!DraftStatus.PENDING_REVIEW.equals(post.getDraftStatus())) {
+                throw new IllegalStateException("Post is not pending review");
+            }
+            requireNotProcessing(post);
+            post.setDraftStatus(DraftStatus.REJECTED);
+            postRepository.save(post);
+            log.atInfo().setMessage("Draft rejected").addKeyValue("postId", postId).log();
+        } finally {
+            draftLocks.unlock(postId);
         }
-        requireNotProcessing(post);
-        post.setDraftStatus(DraftStatus.REJECTED);
-        postRepository.save(post);
-        log.atInfo().setMessage("Draft rejected").addKeyValue("postId", postId).log();
     }
 
     /**

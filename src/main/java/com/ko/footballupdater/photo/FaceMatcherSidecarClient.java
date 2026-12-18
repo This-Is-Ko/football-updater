@@ -53,14 +53,14 @@ public class FaceMatcherSidecarClient implements PlayerMatcher {
     public MatchResult match(Player player, PhotoCandidate candidate, BufferedImage image) {
         boolean manual = candidate != null && ManualUrlPhotoSource.NAME.equals(candidate.sourceName());
         if (player == null || player.getId() == null || image == null) {
-            return manual ? unverified("No player or image to check") : MatchResult.fail("No player or image to check");
+            return manual ? unverified("No player or image to check") : MatchResult.failRetryable("No player or image to check");
         }
 
         List<float[]> references = embeddingRepository.findByPlayerIdAndModel(player.getId(), properties.getModel()).stream()
                 .map(PlayerFaceEmbedding::embeddingValues).toList();
         if (references.isEmpty() || (!manual && references.size() < properties.getMinReferences())) {
             String reason = player.getName() + " has " + references.size() + " reference photos, needs " + properties.getMinReferences();
-            return manual ? unverified(reason + ", face not checked") : MatchResult.fail(reason);
+            return manual ? unverified(reason + ", face not checked") : MatchResult.failRetryable(reason);
         }
 
         MatchResponse response;
@@ -69,14 +69,14 @@ public class FaceMatcherSidecarClient implements PlayerMatcher {
         } catch (FaceSidecarException ex) {
             log.atWarn().setMessage("Face sidecar unavailable, " + (manual ? "reviewer photo not verified" : "skipping photo"))
                     .setCause(ex).addKeyValue("playerId", player.getId()).log();
-            return manual ? unverified("Face matcher unavailable, face not checked") : MatchResult.fail("Face matcher unavailable, photo skipped");
+            return manual ? unverified("Face matcher unavailable, face not checked") : MatchResult.failRetryable("Face matcher unavailable, photo skipped");
         } catch (Exception ex) {
             log.atWarn().setMessage("Unable to prepare photo for face matching").setCause(ex).addKeyValue("playerId", player.getId()).log();
-            return manual ? unverified("Face matching failed, face not checked") : MatchResult.fail("Face matching failed");
+            return manual ? unverified("Face matching failed, face not checked") : MatchResult.failRetryable("Face matching failed");
         }
         if (response.model() != null && !response.model().equals(properties.getModel())) {
             String reason = "Face sidecar runs model " + response.model() + " but references are " + properties.getModel();
-            return manual ? unverified(reason) : MatchResult.fail(reason);
+            return manual ? unverified(reason) : MatchResult.failRetryable(reason);
         }
 
         ScoredFace subject = response.subject();

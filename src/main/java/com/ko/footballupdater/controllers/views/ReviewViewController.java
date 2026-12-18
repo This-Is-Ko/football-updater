@@ -49,9 +49,10 @@ public class ReviewViewController {
     @PostMapping("/{postId}/approve")
     public String approve(@PathVariable("postId") Integer postId, @RequestParam(value = "caption", required = false) String caption,
                           @RequestParam(value = "imageCount", required = false) Integer imageCount,
+                          @RequestParam(value = "shownFirstImage", required = false) String shownFirstImage,
                           RedirectAttributes redirectAttributes) {
         try {
-            draftReviewService.approve(postId, caption, imageCount);
+            draftReviewService.approve(postId, caption, imageCount, shownFirstImage);
             addMessage(redirectAttributes, "Post approved and uploaded to Instagram!", MessageType.SUCCESS);
         } catch (Exception ex) {
             log.atError().setMessage("Approving draft failed").setCause(ex).addKeyValue("postId", postId).log();

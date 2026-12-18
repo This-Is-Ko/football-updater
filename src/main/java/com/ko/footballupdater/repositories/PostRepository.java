@@ -28,6 +28,8 @@ public interface PostRepository extends CrudRepository<Post, Integer> {
 
     List<Post> findByDraftStatusOrderByDateGeneratedDesc(DraftStatus draftStatus, Pageable pageable);
 
+    List<Post> findByDraftStatusOrderByDateGeneratedAsc(DraftStatus draftStatus, Pageable pageable);
+
     /**
      * Player posts put into the given summary post.
      */

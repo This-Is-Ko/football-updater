@@ -152,7 +152,7 @@ public class InstagramFeedPhotoSource implements PhotoSource {
     /**
      * From a little before the match date until windowDays after it. Without a match, the last windowDays.
      */
-    static Instant[] window(Match match, int windowDays) {
+    public static Instant[] window(Match match, int windowDays) {
         Instant now = Instant.now();
         int days = Math.max(1, windowDays);
         if (match == null || match.getDate() == null) {

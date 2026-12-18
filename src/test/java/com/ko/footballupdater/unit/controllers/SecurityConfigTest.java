@@ -183,7 +183,7 @@ public class SecurityConfigTest {
         verify(postService, never()).uploadPost(any());
         verify(postService, never()).generateStandoutPost(any());
         verify(postService, never()).generateSummaryPost(any());
-        verify(draftReviewService, never()).approve(anyInt(), anyString(), any());
+        verify(draftReviewService, never()).approve(anyInt(), anyString(), any(), any());
     }
 
     // --- Logged in
@@ -193,6 +193,30 @@ public class SecurityConfigTest {
     public void posts_loggedIn_ok() throws Exception {
         mockMvc.perform(browser(get("/posts"))).andExpect(status().isOk());
         mockMvc.perform(browser(get("/posts/review"))).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser
+    public void review_draftWithLaterPhoto_showsNotice() throws Exception {
+        com.ko.footballupdater.models.Post draft = com.ko.footballupdater.unit.llm.LlmTestData.post(7, "Jamie Rivers");
+        draft.setDraftStatus(com.ko.footballupdater.models.DraftStatus.PENDING_REVIEW);
+        draft.setImagesUrls(new java.util.ArrayList<>(List.of("https://s3/JamieRivers_standout_stat_image_1.jpg")));
+        draft.setPhotoSourceUrl("https://cdn.example/p.jpg");
+        draft.setPhotoSourceName("INSTAGRAM_FEED");
+        draft.setPhotoAccount("northfieldfc");
+        draft.setPhotoUpgradedAt(new java.util.Date());
+        draft.setPhotoLastRescanAt(new java.util.Date());
+        draft.setPhotoRescanCount(2);
+        when(draftReviewService.getPendingDrafts()).thenReturn(List.of(draft));
+
+        String html = mockMvc.perform(browser(get("/posts/review"))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertTrue(html.contains("Photos searched again on a schedule"), html);
+        assertTrue(html.contains("(2 times)"), html);
+        assertTrue(html.contains("Photo found later"), html);
+        assertTrue(html.contains("@northfieldfc. Check the image before approving."), html);
+        assertTrue(html.contains("name=\"shownFirstImage\" value=\"https://s3/JamieRivers_standout_stat_image_1.jpg\""), html);
     }
 
     @Test
@@ -272,7 +296,7 @@ public class SecurityConfigTest {
     @WithMockUser
     public void reviewApprove_loggedInWithoutCsrf_forbidden() throws Exception {
         mockMvc.perform(browser(post("/posts/review/5/approve")).param("caption", "c")).andExpect(status().isForbidden());
-        verify(draftReviewService, never()).approve(anyInt(), anyString(), any());
+        verify(draftReviewService, never()).approve(anyInt(), anyString(), any(), any());
     }
 
     @Test
