@@ -98,7 +98,8 @@ public class PhotoPipelineService {
     }
 
     /**
-     * Try the configured sources in order and return the first candidate that downloads and passes the matcher.
+     * Try the configured sources in order and return the first candidate that downloads and passes the matcher,
+     * preferring photos big enough for the canvas (photo.preferredMinShortSide).
      */
     public Optional<SelectedPhoto> findAutomaticPhoto(Post post) {
         return searchAutomaticPhoto(post).photo();
@@ -127,6 +128,7 @@ public class PhotoPipelineService {
         }
         Match match = post.getPlayerMatchPerformanceStats() != null ? post.getPlayerMatchPerformanceStats().getMatch() : null;
         PlayerMatcher matcher = matcher();
+        SmallPhoto smallFallback = null;
         for (PhotoSource source : sources) {
             List<PhotoCandidate> candidates;
             List<String> sourceNotes = new ArrayList<>();
@@ -156,6 +158,18 @@ public class PhotoPipelineService {
                         }
                         continue;
                     }
+                    int shortSide = Math.min(image.getWidth(), image.getHeight());
+                    if (shortSide < photoProperties.getPreferredMinShortSide()) {
+                        // Keep looking for a sharper photo, but remember the largest small one in case there is none
+                        if (++rejected <= MAX_REJECTION_NOTES) {
+                            notes.add(source.name() + " photo " + number + " is small (" + image.getWidth() + "x" + image.getHeight()
+                                    + "), looking for a larger one" + describe(candidate));
+                        }
+                        if (smallFallback == null || shortSide > Math.min(smallFallback.image().getWidth(), smallFallback.image().getHeight())) {
+                            smallFallback = new SmallPhoto(candidate, image, result);
+                        }
+                        continue;
+                    }
                     logSearch(post, notes);
                     return new AutomaticPhotoSearch(Optional.of(new SelectedPhoto(candidate, image, framer().frame(image, STANDOUT_CANVAS_SIZE), result)), notes);
                 } catch (Exception ex) {
@@ -169,8 +183,19 @@ public class PhotoPipelineService {
                 notes.add(source.name() + ": " + (rejected - MAX_REJECTION_NOTES) + " more photos rejected");
             }
         }
+        if (smallFallback != null) {
+            BufferedImage image = smallFallback.image();
+            notes.add("No photo of at least " + photoProperties.getPreferredMinShortSide() + "px found, using the largest match ("
+                    + image.getWidth() + "x" + image.getHeight() + "), which is enlarged and may look soft" + describe(smallFallback.candidate()));
+            logSearch(post, notes);
+            return new AutomaticPhotoSearch(Optional.of(new SelectedPhoto(smallFallback.candidate(), image,
+                    framer().frame(image, STANDOUT_CANVAS_SIZE), smallFallback.matchResult())), notes);
+        }
         logSearch(post, notes);
         return new AutomaticPhotoSearch(Optional.empty(), notes);
+    }
+
+    private record SmallPhoto(PhotoCandidate candidate, BufferedImage image, MatchResult matchResult) {
     }
 
     private List<String> unknownSourceNames() {

@@ -19,6 +19,8 @@ import com.ko.footballupdater.photo.NoPhotoSource;
 import com.ko.footballupdater.photo.PhotoCandidate;
 import com.ko.footballupdater.photo.PhotoPipelineService;
 import com.ko.footballupdater.photo.PhotoSource;
+import com.ko.footballupdater.photo.PlayerMatcher;
+import com.ko.footballupdater.photo.MatchResult;
 import com.ko.footballupdater.unit.llm.LlmTestData;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -207,5 +209,65 @@ public class PhotoPipelineServiceTest {
     public void noPhotoSource_returnsNothing() throws Exception {
         assertTrue(new NoPhotoSource().findCandidates(post.getPlayer(), null).isEmpty());
         verify(imageFetcher, never()).fetchImage(anyString());
+    }
+
+    /**
+     * Source with three candidates and a matcher that passes every photo, for the size preference.
+     */
+    private void useThreePassingCandidates() {
+        PhotoSource threeSource = new PhotoSource() {
+            @Override
+            public String name() {
+                return "THREE";
+            }
+
+            @Override
+            public List<PhotoCandidate> findCandidates(Player player, Match match) {
+                return List.of(new PhotoCandidate("https://photos.example/1.jpg", "THREE", null, null, null),
+                        new PhotoCandidate("https://photos.example/2.jpg", "THREE", null, null, null),
+                        new PhotoCandidate("https://photos.example/3.jpg", "THREE", null, null, null));
+            }
+        };
+        PlayerMatcher passing = new PlayerMatcher() {
+            @Override
+            public String name() {
+                return "PASS";
+            }
+
+            @Override
+            public MatchResult match(Player player, PhotoCandidate candidate, BufferedImage image) {
+                return MatchResult.pass(1, "test");
+            }
+        };
+        ReflectionTestUtils.setField(service, "photoSources", List.of(threeSource));
+        ReflectionTestUtils.setField(service, "playerMatchers", List.of(new NoOpPlayerMatcher(), passing));
+        photoProperties.setSources(List.of("THREE"));
+        photoProperties.setMatcher("PASS");
+    }
+
+    @Test
+    public void searchAutomaticPhoto_smallPhoto_skippedForLargerOne() throws Exception {
+        useThreePassingCandidates();
+        when(imageFetcher.fetchImage("https://photos.example/1.jpg")).thenReturn(new BufferedImage(1080, 566, BufferedImage.TYPE_INT_RGB));
+        when(imageFetcher.fetchImage("https://photos.example/2.jpg")).thenReturn(new BufferedImage(1080, 1350, BufferedImage.TYPE_INT_RGB));
+
+        PhotoPipelineService.AutomaticPhotoSearch search = service.searchAutomaticPhoto(post);
+
+        assertEquals("https://photos.example/2.jpg", search.photo().orElseThrow().candidate().url());
+        assertTrue(search.notes().stream().anyMatch(note -> note.contains("photo 1 is small (1080x566)")), search.notes().toString());
+        verify(imageFetcher, never()).fetchImage("https://photos.example/3.jpg");
+    }
+
+    @Test
+    public void searchAutomaticPhoto_allSmall_usesLargestWithNote() throws Exception {
+        useThreePassingCandidates();
+        when(imageFetcher.fetchImage("https://photos.example/1.jpg")).thenReturn(new BufferedImage(1080, 566, BufferedImage.TYPE_INT_RGB));
+        when(imageFetcher.fetchImage("https://photos.example/2.jpg")).thenReturn(new BufferedImage(640, 800, BufferedImage.TYPE_INT_RGB));
+        when(imageFetcher.fetchImage("https://photos.example/3.jpg")).thenReturn(new BufferedImage(500, 500, BufferedImage.TYPE_INT_RGB));
+
+        PhotoPipelineService.AutomaticPhotoSearch search = service.searchAutomaticPhoto(post);
+
+        assertEquals("https://photos.example/2.jpg", search.photo().orElseThrow().candidate().url());
+        assertTrue(search.notes().stream().anyMatch(note -> note.contains("using the largest match (640x800)")), search.notes().toString());
     }
 }
