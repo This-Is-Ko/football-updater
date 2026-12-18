@@ -12,6 +12,7 @@ import com.ko.footballupdater.models.form.HorizontalTranslation;
 import com.ko.footballupdater.models.form.ImageGenParams;
 import com.ko.footballupdater.models.form.StatisticEntryGenerateDto;
 import com.ko.footballupdater.models.form.VerticalTranslation;
+import com.ko.footballupdater.photo.ImageScaling;
 import com.ko.footballupdater.utils.DateTimeHelper;
 import com.ko.footballupdater.utils.LogHelper;
 import com.ko.footballupdater.utils.PostHelper;
@@ -216,13 +217,14 @@ public class ImageGeneratorService {
             if (imageGenParams.getForceScaleImage() || downloadedImage.getHeight() > 1000) {
                 scale = (float) 1000 /downloadedImage.getHeight();
             }
+            // Scale once with smooth interpolation; offsets below stay in source pixels, multiplied by the scale
+            BufferedImage scaled = ImageScaling.scale(downloadedImage, scale);
 
             // No horizontal translation, directly draw image
             if (imageGenParams.getImageHorizontalTranslation() == null || HorizontalTranslation.NONE.equals(imageGenParams.getImageHorizontalTranslation())) {
                 background = new BufferedImage((int) (scale * downloadedImage.getWidth()), (int) (scale * downloadedImage.getHeight()), BufferedImage.TYPE_INT_RGB);
                 Graphics2D imageGraphics = background.createGraphics();
-                imageGraphics.scale(scale, scale);
-                imageGraphics.drawImage(downloadedImage, 0 , 0, null);
+                imageGraphics.drawImage(scaled, 0, 0, null);
                 imageGraphics.dispose();
             }
             // Requires horizontal translation as subject is not center of image
@@ -230,11 +232,10 @@ public class ImageGeneratorService {
             else {
                 background = new BufferedImage(1000, 1000, BufferedImage.TYPE_INT_RGB);
                 Graphics2D imageGraphics = background.createGraphics();
-                imageGraphics.scale(scale, scale);
                 if (HorizontalTranslation.CENTER.equals(imageGenParams.getImageHorizontalTranslation())) {
                     // Top left may need to be drawn off-canvas in order to center
                     int xTranslation = (int) ((downloadedImage.getWidth() * scale) - background.getWidth()) / 2;
-                    imageGraphics.drawImage(downloadedImage, -xTranslation, 0, null);
+                    imageGraphics.drawImage(scaled, Math.round(-xTranslation * scale), 0, null);
                 } else if (HorizontalTranslation.LEFT.equals(imageGenParams.getImageHorizontalTranslation())) {
                     // Top left will remain 0,0
                     // Horizontal offset will move image towards the left
@@ -243,11 +244,11 @@ public class ImageGeneratorService {
                     if (imageGenParams.getImageHorizontalOffset() != null) {
                         horizontalOffset = imageGenParams.getImageHorizontalOffset();
                     }
-                    imageGraphics.drawImage(downloadedImage, -horizontalOffset, 0, null);
+                    imageGraphics.drawImage(scaled, Math.round(-horizontalOffset * scale), 0, null);
                 } else if(HorizontalTranslation.RIGHT.equals(imageGenParams.getImageHorizontalTranslation())) {
                     // Top left will need to be drawn off-canvas and right side of image will appear at center
                     int xTranslation = (int) ((downloadedImage.getWidth() * scale) - background.getWidth());
-                    imageGraphics.drawImage(downloadedImage, -xTranslation, 0, null);
+                    imageGraphics.drawImage(scaled, Math.round(-xTranslation * scale), 0, null);
                 }
                 imageGraphics.dispose();
             }
@@ -258,14 +259,14 @@ public class ImageGeneratorService {
             if (imageGenParams.getForceScaleImage() || downloadedImage.getWidth() > 1000) {
                 scale = (float) 1000 /downloadedImage.getWidth();
             }
+            BufferedImage scaled = ImageScaling.scale(downloadedImage, scale);
             // Scale image, default to 1000x1000 pixel size
             background = new BufferedImage(1000, 1000, BufferedImage.TYPE_INT_RGB);
             Graphics2D imageGraphics = background.createGraphics();
-            imageGraphics.scale(scale, scale);
             if (VerticalTranslation.CENTER.equals(imageGenParams.getImageVerticalTranslation())) {
                 // Top left may need to be drawn off-canvas in order to center
                 int yTranslation = (int) ((downloadedImage.getHeight() * scale) - background.getHeight()) / 2;
-                imageGraphics.drawImage(downloadedImage, 0, -yTranslation, null);
+                imageGraphics.drawImage(scaled, 0, Math.round(-yTranslation * scale), null);
             } else if (imageGenParams.getImageVerticalTranslation() == null || VerticalTranslation.NONE.equals(imageGenParams.getImageVerticalTranslation()) ||  VerticalTranslation.TOP.equals(imageGenParams.getImageVerticalTranslation())) {
                 // Top left will remain 0,0
                 // vertical offset will move image downward
@@ -273,12 +274,12 @@ public class ImageGeneratorService {
                 if (imageGenParams.getImageVerticalOffset() != null) {
                     verticalOffset = imageGenParams.getImageVerticalOffset();
                 }
-                imageGraphics.drawImage(downloadedImage, 0, -verticalOffset, null);
+                imageGraphics.drawImage(scaled, 0, Math.round(-verticalOffset * scale), null);
             } else if(VerticalTranslation.BOTTOM.equals(imageGenParams.getImageVerticalTranslation())) {
                 // Top left will need to be drawn off-canvas
                 // vertical offset will move image towards the top
                 int yTranslation = (int) ((downloadedImage.getHeight() * scale) - background.getHeight());
-                imageGraphics.drawImage(downloadedImage, 0, -yTranslation, null);
+                imageGraphics.drawImage(scaled, 0, Math.round(-yTranslation * scale), null);
             }
             imageGraphics.dispose();
             return background;
@@ -344,7 +345,7 @@ public class ImageGeneratorService {
 
     private void saveImage(Post post, BufferedImage image, String fileName, int createdImageCounter) throws IOException {
         String outputImageFilePath = imageGeneratorProperties.getOutputPath() + "/" + fileName;
-        ImageIO.write(image, "jpg", new File(outputImageFilePath));
+        ImageScaling.writeJpeg(image, new File(outputImageFilePath));
         post.getImagesFileNames().add(fileName);
         LogHelper.logWithSubject(log.atInfo().setMessage("Generated image " + createdImageCounter), post);
     }

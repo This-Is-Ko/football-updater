@@ -14,6 +14,8 @@ import com.ko.footballupdater.interceptors.WebConfig;
 import com.ko.footballupdater.models.form.FacebookApiDto;
 import com.ko.footballupdater.models.form.TiktokApiDto;
 import com.ko.footballupdater.services.DraftReviewService;
+import com.ko.footballupdater.services.DraftStageRetryService;
+import com.ko.footballupdater.models.RetryStage;
 import com.ko.footballupdater.services.FacebookApiService;
 import com.ko.footballupdater.services.PerformanceAnalysisService;
 import com.ko.footballupdater.services.PlayerViewService;
@@ -95,8 +97,9 @@ public class SecurityConfigTest {
 
     @MockBean
     private PlayerUpdateService playerUpdateService;
+
     @MockBean
-    private com.ko.footballupdater.services.PhotoRescanService photoRescanService;
+    private DraftStageRetryService draftStageRetryService;
 
     private static MockHttpServletRequestBuilder browser(MockHttpServletRequestBuilder builder) {
         return builder.accept(MediaType.TEXT_HTML);
@@ -180,7 +183,7 @@ public class SecurityConfigTest {
         verify(postService, never()).uploadPost(any());
         verify(postService, never()).generateStandoutPost(any());
         verify(postService, never()).generateSummaryPost(any());
-        verify(draftReviewService, never()).approve(anyInt(), anyString());
+        verify(draftReviewService, never()).approve(anyInt(), anyString(), any(), any());
     }
 
     // --- Logged in
@@ -194,7 +197,7 @@ public class SecurityConfigTest {
 
     @Test
     @WithMockUser
-    public void review_draftWithLaterPhoto_showsSearchButtonAndNotice() throws Exception {
+    public void review_draftWithLaterPhoto_showsNotice() throws Exception {
         com.ko.footballupdater.models.Post draft = com.ko.footballupdater.unit.llm.LlmTestData.post(7, "Jamie Rivers");
         draft.setDraftStatus(com.ko.footballupdater.models.DraftStatus.PENDING_REVIEW);
         draft.setImagesUrls(new java.util.ArrayList<>(List.of("https://s3/JamieRivers_standout_stat_image_1.jpg")));
@@ -205,12 +208,11 @@ public class SecurityConfigTest {
         draft.setPhotoLastRescanAt(new java.util.Date());
         draft.setPhotoRescanCount(2);
         when(draftReviewService.getPendingDrafts()).thenReturn(List.of(draft));
-        when(photoRescanService.isAvailable()).thenReturn(true);
 
         String html = mockMvc.perform(browser(get("/posts/review"))).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
-        assertTrue(html.contains("Search photos again"), html);
+        assertTrue(html.contains("Photos searched again on a schedule"), html);
         assertTrue(html.contains("(2 times)"), html);
         assertTrue(html.contains("Photo found later"), html);
         assertTrue(html.contains("@northfieldfc. Check the image before approving."), html);
@@ -283,31 +285,6 @@ public class SecurityConfigTest {
     }
 
     @Test
-    public void reviewPhotoRescan_notLoggedIn_redirectsWithoutSearching() throws Exception {
-        mockMvc.perform(browser(post("/posts/review/5/photo/rescan")).with(csrf()))
-                .andExpect(redirectedUrlPattern("**/login"));
-        verify(photoRescanService, never()).rescanInBackground(anyInt());
-    }
-
-    @Test
-    @WithMockUser
-    public void reviewPhotoRescan_loggedInWithCsrf_startsSearch() throws Exception {
-        org.mockito.Mockito.when(photoRescanService.rescanInBackground(5)).thenReturn(new com.ko.footballupdater.services.PhotoRescanService.RescanResult(
-                com.ko.footballupdater.services.PhotoRescanService.Outcome.STARTED, "Searching"));
-        mockMvc.perform(browser(post("/posts/review/5/photo/rescan")).with(csrf()))
-                .andExpect(redirectedUrl("/posts/review"));
-        verify(photoRescanService).rescanInBackground(5);
-    }
-
-    @Test
-    @WithMockUser
-    public void reviewPhotoRescan_loggedInWithoutCsrf_forbidden() throws Exception {
-        mockMvc.perform(browser(post("/posts/review/5/photo/rescan")))
-                .andExpect(status().isForbidden());
-        verify(photoRescanService, never()).rescanInBackground(anyInt());
-    }
-
-    @Test
     @WithMockUser
     public void reviewPhoto_loggedInWithoutCsrf_forbidden() throws Exception {
         mockMvc.perform(browser(post("/posts/review/5/photo")).param("photoUrl", "https://photos.example/p.jpg"))
@@ -319,7 +296,63 @@ public class SecurityConfigTest {
     @WithMockUser
     public void reviewApprove_loggedInWithoutCsrf_forbidden() throws Exception {
         mockMvc.perform(browser(post("/posts/review/5/approve")).param("caption", "c")).andExpect(status().isForbidden());
-        verify(draftReviewService, never()).approve(anyInt(), anyString());
+        verify(draftReviewService, never()).approve(anyInt(), anyString(), any(), any());
+    }
+
+    @Test
+    public void reviewRetry_notLoggedIn_redirectsWithoutRetrying() throws Exception {
+        mockMvc.perform(browser(post("/posts/review/5/retry")).with(csrf()).param("stage", "CAPTION"))
+                .andExpect(redirectedUrlPattern("**/login"));
+        verify(draftStageRetryService, never()).startRetry(any(), any());
+    }
+
+    @Test
+    @WithMockUser
+    public void reviewRetry_loggedInWithoutCsrf_forbidden() throws Exception {
+        mockMvc.perform(browser(post("/posts/review/5/retry")).param("stage", "CAPTION")).andExpect(status().isForbidden());
+        verify(draftStageRetryService, never()).startRetry(any(), any());
+    }
+
+    @Test
+    @WithMockUser
+    public void reviewRetry_loggedInWithCsrf_startsRetry() throws Exception {
+        when(draftStageRetryService.startRetry(5, RetryStage.CAPTION)).thenReturn(List.of(RetryStage.CAPTION, RetryStage.QA));
+        mockMvc.perform(browser(post("/posts/review/5/retry")).with(csrf()).param("stage", "CAPTION"))
+                .andExpect(redirectedUrl("/posts/review"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash()
+                        .attribute("message", org.hamcrest.Matchers.containsString("Retrying Caption and Vision QA")));
+        verify(draftStageRetryService).startRetry(5, RetryStage.CAPTION);
+    }
+
+    @Test
+    @WithMockUser
+    public void reviewRetry_refused_showsReason() throws Exception {
+        when(draftStageRetryService.startRetry(5, RetryStage.QA)).thenThrow(new IllegalStateException("This draft is already being retried"));
+        mockMvc.perform(browser(post("/posts/review/5/retry")).with(csrf()).param("stage", "QA"))
+                .andExpect(redirectedUrl("/posts/review"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash()
+                        .attribute("message", "Retry failed - This draft is already being retried"));
+    }
+
+    @Test
+    @WithMockUser
+    public void reviewQueue_failedDraft_showsRetryButtons() throws Exception {
+        com.ko.footballupdater.models.Post draft = com.ko.footballupdater.unit.llm.LlmTestData.post(5, "Jamie Rivers");
+        draft.setDraftStatus(com.ko.footballupdater.models.DraftStatus.PENDING_REVIEW);
+        draft.setEditorStage(com.ko.footballupdater.models.StageStatus.DONE, null);
+        draft.setPhotoStage(com.ko.footballupdater.models.StageStatus.SKIPPED, "not a standout pick");
+        draft.setCaptionStage(com.ko.footballupdater.models.StageStatus.FALLBACK, "LLM call failed: 502");
+        draft.setQaStage(com.ko.footballupdater.models.StageStatus.FAILED, "QA call failed: 502");
+        when(draftReviewService.getPendingDrafts()).thenReturn(List.of(draft));
+
+        String html = mockMvc.perform(browser(get("/posts/review"))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertTrue(html.contains("action=\"/posts/review/5/retry\""), "retry form posts to the dashboard endpoint");
+        assertTrue(html.contains("Retry failed stages"));
+        assertTrue(html.contains("value=\"CAPTION\""));
+        assertTrue(html.contains(">Redo<"), "the editor worked, so it gets a muted Redo");
+        assertTrue(html.contains("Redo the editor for this post?"));
     }
 
     @Test

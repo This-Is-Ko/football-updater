@@ -17,11 +17,13 @@
                     <strong th:text="${post.player != null ? post.player.name : 'Summary post'}"></strong>
                     <span th:replace="~{fragments/draftStages.html :: state(${post})}"></span>
                     <span class="badge bg-secondary" th:text="${post.postType}"></span>
+                    <span th:if="${post.summaryPostId != null}" class="badge bg-info text-dark" th:text="${'In summary #' + post.summaryPostId}" title="Also in a summary draft, posting it on its own means the summary can't be posted"></span>
                 </p>
                 <p class="text-muted small mb-2"
                    th:if="${post.playerMatchPerformanceStats != null AND post.playerMatchPerformanceStats.match != null}"
                    th:text="${post.playerMatchPerformanceStats.match.homeTeamName + ' vs ' + post.playerMatchPerformanceStats.match.awayTeamName}"></p>
-                <div th:replace="~{fragments/draftStages.html :: strip(${post})}"></div>
+                <div th:replace="~{fragments/draftStages.html :: strip(${post}, @{/review/{t}/retry(t=${token})})}"></div>
+                <form th:replace="~{fragments/draftStages.html :: retryFailed(${post}, @{/review/{t}/retry(t=${token})}, 'btn-lg w-100 mb-3')}"></form>
                 <div th:if="${post.qaPassed != null AND !post.qaPassed AND not #lists.isEmpty(post.qaIssueList)}" class="alert alert-warning small py-2">
                     <strong>Vision QA warnings:</strong>
                     <ul class="mb-0">
@@ -50,6 +52,14 @@
                     <input type="hidden" name="shownFirstImage" th:if="${not #lists.isEmpty(post.imagesUrls)}" th:value="${post.imagesUrls[0]}">
                     <label for="caption" class="form-label">Caption</label>
                     <textarea id="caption" name="caption" rows="8" th:text="${post.caption}" class="form-control mb-3"></textarea>
+                    <div th:if="${#lists.size(post.imagesUrls) > 1}">
+                        <label for="imageCount" class="form-label">Images to post</label>
+                        <select id="imageCount" name="imageCount" class="form-select form-select-lg mb-3">
+                            <option th:each="n : ${#numbers.sequence(post.imagesUrls.size(), 1, -1)}" th:value="${n}"
+                                    th:selected="${n == post.imagesUrls.size()}"
+                                    th:text="${n == post.imagesUrls.size() ? 'All ' + n + ' images' : (n == 1 and post.standoutImageFirst ? '1 - standout image only' : 'First ' + n)}"></option>
+                        </select>
+                    </div>
                     <button class="btn btn-success btn-lg w-100 mb-2" type="submit"
                             th:disabled="${#lists.isEmpty(post.imagesUrls) OR post.photoPermissionPending OR post.processing}"
                             th:text="${post.processing ? 'Waiting for ' + post.waitingFor + '…' : 'Approve and post'}"

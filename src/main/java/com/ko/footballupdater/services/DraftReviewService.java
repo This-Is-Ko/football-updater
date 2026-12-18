@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
 /**
  * Approval queue actions for generated drafts.
@@ -76,17 +77,19 @@ public class DraftReviewService {
     /**
      * Publish the draft to Instagram through the existing upload path, with its images in their current order.
      *
-     * @param caption edited caption from the review page, the stored caption is used when blank
+     * @param caption    edited caption from the review page, the stored caption is used when blank
+     * @param imageCount how many images to post from the front, null posts them all. 1 on a standout post posts
+     *                   the standout image only
      */
-    public void approve(Integer postId, String caption) throws Exception {
-        approve(postId, caption, null);
+    public void approve(Integer postId, String caption, Integer imageCount) throws Exception {
+        approve(postId, caption, imageCount, null);
     }
 
     /**
      * @param shownFirstImage the first image URL the review page showed, null to skip the check. Approval is refused
-     *                        when it no longer matches, for example after the photo re-scan found a better photo.
+     *                        when it no longer matches, for example after the scheduled photo search found a better photo.
      */
-    public void approve(Integer postId, String caption, String shownFirstImage) throws Exception {
+    public void approve(Integer postId, String caption, Integer imageCount, String shownFirstImage) throws Exception {
         lock(postId);
         try {
             Post post = postService.getPostById(postId);
@@ -108,12 +111,18 @@ public class DraftReviewService {
                 throw new IllegalStateException("The standout image changed since the page was opened (a newer photo was found),"
                         + " check it again before approving");
             }
+            if (imageCount != null && (imageCount < 1 || imageCount > imageUrls.size())) {
+                throw new IllegalArgumentException("Pick between 1 and " + imageUrls.size() + " images to post");
+            }
+            int postedCount = imageCount != null ? imageCount : imageUrls.size();
+            requireNoMemberPosted(post);
 
             UploadPostDto uploadPostDto = new UploadPostDto();
             uploadPostDto.setPostId(postId);
             List<ImageUrlEntry> entries = new ArrayList<>();
             for (int i = 0; i < imageUrls.size(); i++) {
-                entries.add(new ImageUrlEntry(i + 1, imageUrls.get(i)));
+                // Index 0 leaves the image out of the upload
+                entries.add(new ImageUrlEntry(i < postedCount ? i + 1 : 0, imageUrls.get(i)));
             }
             uploadPostDto.setImageUrls(entries);
             uploadPostDto.setCaption(withPhotoCredit(caption != null && !caption.isBlank() ? caption : post.getCaption(), post));
@@ -121,7 +130,8 @@ public class DraftReviewService {
 
             // Marks the post as posted and approved on success
             postService.uploadPost(uploadPostDto);
-            log.atInfo().setMessage("Draft approved and posted to Instagram").addKeyValue("postId", postId).log();
+            log.atInfo().setMessage("Draft approved and posted to Instagram").addKeyValue("postId", postId)
+                    .addKeyValue("imagesPosted", postedCount).addKeyValue("imagesTotal", imageUrls.size()).log();
         } finally {
             draftLocks.unlock(postId);
         }
@@ -258,6 +268,23 @@ public class DraftReviewService {
         }
     }
 
+    /**
+     * A summary can't be posted once one of its players has been posted on her own, it would post her twice.
+     */
+    private void requireNoMemberPosted(Post post) {
+        if (!SummaryDraftService.isSummary(post) || post.getId() == null) {
+            return;
+        }
+        List<String> posted = postRepository.findBySummaryPostId(post.getId()).stream()
+                .filter(Post::isPostedStatus)
+                .map(member -> member.getPlayer() != null ? member.getPlayer().getName() : "#" + member.getId())
+                .toList();
+        if (!posted.isEmpty()) {
+            throw new IllegalStateException("Already posted on their own: " + String.join(", ", posted)
+                    + ". Reject this summary and make a new one without them");
+        }
+    }
+
     public void reject(Integer postId) {
         lock(postId);
         try {
@@ -281,6 +308,12 @@ public class DraftReviewService {
         Post post = postService.getPostById(postId);
         if (!DraftStatus.REJECTED.equals(post.getDraftStatus()) || post.isPostedStatus()) {
             throw new IllegalStateException("Only rejected, unposted drafts can be restored");
+        }
+        if (post.getSummaryPostId() != null) {
+            Optional<Post> summary = postRepository.findById(post.getSummaryPostId());
+            if (summary.isPresent() && summary.get().isPostedStatus()) {
+                throw new IllegalStateException("This player was posted in summary #" + post.getSummaryPostId());
+            }
         }
         post.setDraftStatus(DraftStatus.PENDING_REVIEW);
         postRepository.save(post);

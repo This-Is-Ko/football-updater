@@ -18,7 +18,6 @@ import com.ko.footballupdater.services.DraftLocks;
 import com.ko.footballupdater.services.DraftReviewService;
 import com.ko.footballupdater.services.PhotoRescanService;
 import com.ko.footballupdater.services.PhotoRescanService.Outcome;
-import com.ko.footballupdater.services.PhotoRescanService.Trigger;
 import com.ko.footballupdater.services.PostService;
 import com.ko.footballupdater.unit.llm.LlmTestData;
 import org.junit.jupiter.api.BeforeEach;
@@ -140,19 +139,18 @@ public class PhotoRescanServiceTest {
     @Test
     public void isUpgrade_followsTiers() {
         double gain = 0.05;
-        assertTrue(PhotoRescanService.isUpgrade(PhotoTier.NONE, null, PhotoTier.FLAGGED, 0.35, Trigger.SCHEDULED, gain));
-        assertTrue(PhotoRescanService.isUpgrade(PhotoTier.BASE_IMAGE, null, PhotoTier.FLAGGED, 0.35, Trigger.SCHEDULED, gain));
-        assertTrue(PhotoRescanService.isUpgrade(PhotoTier.FLAGGED, 0.35, PhotoTier.CONFIDENT, 0.5, Trigger.SCHEDULED, gain));
+        assertTrue(PhotoRescanService.isUpgrade(PhotoTier.NONE, null, PhotoTier.FLAGGED, 0.35, gain));
+        assertTrue(PhotoRescanService.isUpgrade(PhotoTier.BASE_IMAGE, null, PhotoTier.FLAGGED, 0.35, gain));
+        assertTrue(PhotoRescanService.isUpgrade(PhotoTier.FLAGGED, 0.35, PhotoTier.CONFIDENT, 0.5, gain));
         // Same tier needs a clearly higher confidence
-        assertFalse(PhotoRescanService.isUpgrade(PhotoTier.FLAGGED, 0.35, PhotoTier.FLAGGED, 0.38, Trigger.SCHEDULED, gain));
-        assertTrue(PhotoRescanService.isUpgrade(PhotoTier.FLAGGED, 0.35, PhotoTier.FLAGGED, 0.41, Trigger.SCHEDULED, gain));
-        assertFalse(PhotoRescanService.isUpgrade(PhotoTier.CONFIDENT, 0.6, PhotoTier.FLAGGED, 0.44, Trigger.BUTTON, gain));
+        assertFalse(PhotoRescanService.isUpgrade(PhotoTier.FLAGGED, 0.35, PhotoTier.FLAGGED, 0.38, gain));
+        assertTrue(PhotoRescanService.isUpgrade(PhotoTier.FLAGGED, 0.35, PhotoTier.FLAGGED, 0.41, gain));
+        assertFalse(PhotoRescanService.isUpgrade(PhotoTier.CONFIDENT, 0.6, PhotoTier.FLAGGED, 0.44, gain));
         // Never worse
-        assertFalse(PhotoRescanService.isUpgrade(PhotoTier.CONFIDENT, 0.6, PhotoTier.CONFIDENT, 0.6, Trigger.BUTTON, gain));
+        assertFalse(PhotoRescanService.isUpgrade(PhotoTier.CONFIDENT, 0.6, PhotoTier.CONFIDENT, 0.6, gain));
         // A reviewer's photo is only replaced from the button, by a confident match
-        assertFalse(PhotoRescanService.isUpgrade(PhotoTier.MANUAL, 0.0, PhotoTier.CONFIDENT, 0.9, Trigger.SCHEDULED, gain));
-        assertFalse(PhotoRescanService.isUpgrade(PhotoTier.MANUAL, 0.0, PhotoTier.FLAGGED, 0.4, Trigger.BUTTON, gain));
-        assertTrue(PhotoRescanService.isUpgrade(PhotoTier.MANUAL, 0.0, PhotoTier.CONFIDENT, 0.9, Trigger.BUTTON, gain));
+        assertFalse(PhotoRescanService.isUpgrade(PhotoTier.MANUAL, 0.0, PhotoTier.CONFIDENT, 0.9, gain));
+        assertFalse(PhotoRescanService.isUpgrade(PhotoTier.MANUAL, 0.0, PhotoTier.FLAGGED, 0.4, gain));
     }
 
     @Test
@@ -160,7 +158,7 @@ public class PhotoRescanServiceTest {
         PhotoPipelineService.SelectedPhoto photo = selected(candidate("https://cdn.example/p1.jpg", PhotoPermission.OFFICIAL), 0.40);
         searchReturns(Optional.of(photo));
 
-        PhotoRescanService.RescanResult result = service.rescan(7, Trigger.SCHEDULED);
+        PhotoRescanService.RescanResult result = service.rescan(7);
 
         assertEquals(Outcome.UPGRADED, result.outcome(), result.message());
         verify(draftReviewService).regenerateStandout(post, stats, photo);
@@ -179,7 +177,7 @@ public class PhotoRescanServiceTest {
     public void rescan_noBetterPhoto_restoresStageAndKeepsNotes() throws Exception {
         searchReturns(Optional.empty());
 
-        PhotoRescanService.RescanResult result = service.rescan(7, Trigger.SCHEDULED);
+        PhotoRescanService.RescanResult result = service.rescan(7);
 
         assertEquals(Outcome.NO_BETTER, result.outcome());
         verify(draftReviewService, never()).regenerateStandout(any(), any(), any());
@@ -224,7 +222,7 @@ public class PhotoRescanServiceTest {
             assertNotNull(filter.rejectReason(weaker, new MatchResult(0.37, true, List.of())));
             assertNull(filter.rejectReason(better, new MatchResult(0.5, true, List.of())));
         });
-        service.rescan(7, Trigger.SCHEDULED);
+        service.rescan(7);
 
         searchRuns(filter -> {
             assertFalse(filter.shouldTry(noFace), "turned down by the matcher");
@@ -232,12 +230,12 @@ public class PhotoRescanServiceTest {
             assertTrue(filter.shouldTry(sidecarDown), "never really checked");
             assertTrue(filter.shouldTry(better));
         });
-        assertEquals(Outcome.NO_BETTER, service.rescan(7, Trigger.BUTTON).outcome());
+        assertEquals(Outcome.NO_BETTER, service.rescan(7).outcome());
         assertEquals(2, post.getPhotoRescanCount());
     }
 
     @Test
-    public void filter_askFirstPhoto_onlyUsedFromTheButton() {
+    public void filter_askFirstPhoto_neverUsedAndRemembered() {
         PhotoCandidate fanPhoto = candidate("https://cdn.example/fan.jpg", PhotoPermission.ASK_FIRST);
         MatchResult match = new MatchResult(0.6, true, List.of());
 
@@ -246,53 +244,45 @@ public class PhotoRescanServiceTest {
             assertNotNull(reason);
             assertTrue(reason.contains("permission"), reason);
         });
-        service.rescan(7, Trigger.SCHEDULED);
+        service.rescan(7);
 
-        // Remembered for the schedule only
         searchRuns(filter -> assertFalse(filter.shouldTry(fanPhoto)));
-        service.rescan(7, Trigger.SCHEDULED);
-        searchRuns(filter -> {
-            assertTrue(filter.shouldTry(fanPhoto));
-            assertNull(filter.rejectReason(fanPhoto, match));
-        });
-        service.rescan(7, Trigger.BUTTON);
-        verify(photoPipelineService, times(3)).searchAutomaticPhoto(eq(post), any());
+        service.rescan(7);
+        verify(photoPipelineService, times(2)).searchAutomaticPhoto(eq(post), any());
     }
 
     @Test
-    public void scheduled_skipsGoodPhotosAndOldDrafts_buttonDoesNot() {
+    public void skipsGoodPhotosAndOldDrafts() {
         post.setPhotoSourceUrl("https://cdn.example/current.jpg");
         post.setPhotoSourceName("INSTAGRAM_FEED");
         post.setPhotoMatchFlagged(false);
-        assertNotNull(service.ineligibleReason(post, Trigger.SCHEDULED, now));
-        assertNull(service.ineligibleReason(post, Trigger.BUTTON, now));
+        assertNotNull(service.ineligibleReason(post, now));
 
         post.setPhotoSourceName("MANUAL_URL");
-        assertNotNull(service.ineligibleReason(post, Trigger.SCHEDULED, now));
+        assertNotNull(service.ineligibleReason(post, now));
 
         Post old = baseImageDraft(8);
-        assertNull(service.ineligibleReason(old, Trigger.SCHEDULED, now));
-        assertNotNull(service.ineligibleReason(old, Trigger.SCHEDULED, now.plus(Duration.ofHours(36))), "past maxHours");
+        assertNull(service.ineligibleReason(old, now));
+        assertNotNull(service.ineligibleReason(old, now.plus(Duration.ofHours(36))), "past maxHours");
         old.setDateGenerated(Date.from(now.plus(Duration.ofDays(10))));
-        assertNotNull(service.ineligibleReason(old, Trigger.SCHEDULED, now.plus(Duration.ofDays(6))), "past the match window");
+        assertNotNull(service.ineligibleReason(old, now.plus(Duration.ofDays(6))), "past the match window");
 
         Post notStandout = baseImageDraft(9);
         notStandout.setPhotoStage(StageStatus.SKIPPED, "not a standout pick");
-        assertNotNull(service.ineligibleReason(notStandout, Trigger.SCHEDULED, now));
+        assertNotNull(service.ineligibleReason(notStandout, now));
     }
 
     @Test
     public void ineligible_whenProcessingOrNoMatcher() {
         post.setQaStage(StageStatus.RUNNING, null);
-        assertNotNull(service.ineligibleReason(post, Trigger.BUTTON, now));
+        assertNotNull(service.ineligibleReason(post, now));
         post.setQaStage(StageStatus.DONE, null);
 
         photoProperties.setMatcher("NOOP");
-        assertNotNull(service.ineligibleReason(post, Trigger.BUTTON, now));
-        assertFalse(service.isAvailable());
+        assertNotNull(service.ineligibleReason(post, now));
         photoProperties.setMatcher("FACE_SIDECAR");
         photoProperties.setSources(new ArrayList<>(List.of("MANUAL_URL")));
-        assertNotNull(service.ineligibleReason(post, Trigger.BUTTON, now));
+        assertNotNull(service.ineligibleReason(post, now));
     }
 
     @Test
@@ -303,7 +293,7 @@ public class PhotoRescanServiceTest {
             return new PhotoPipelineService.AutomaticPhotoSearch(Optional.of(photo), List.of());
         });
 
-        PhotoRescanService.RescanResult result = service.rescan(7, Trigger.SCHEDULED);
+        PhotoRescanService.RescanResult result = service.rescan(7);
 
         assertEquals(Outcome.NOT_ELIGIBLE, result.outcome());
         verify(draftReviewService, never()).regenerateStandout(any(), any(), any());
@@ -314,7 +304,7 @@ public class PhotoRescanServiceTest {
     public void rescan_searchThrows_stageRestoredAndFailed() throws Exception {
         when(photoPipelineService.searchAutomaticPhoto(eq(post), any())).thenThrow(new RuntimeException("Instagram down"));
 
-        PhotoRescanService.RescanResult result = service.rescan(7, Trigger.SCHEDULED);
+        PhotoRescanService.RescanResult result = service.rescan(7);
 
         assertEquals(Outcome.FAILED, result.outcome());
         assertEquals(StageStatus.DONE, post.getPhotoStatus());
@@ -326,7 +316,7 @@ public class PhotoRescanServiceTest {
     public void rescan_draftBusy_doesNothing() {
         draftLocks.tryLock(7);
 
-        PhotoRescanService.RescanResult result = service.rescan(7, Trigger.BUTTON);
+        PhotoRescanService.RescanResult result = service.rescan(7);
 
         assertEquals(Outcome.NOT_ELIGIBLE, result.outcome());
         verify(photoPipelineService, never()).searchAutomaticPhoto(any(), any());
@@ -368,7 +358,7 @@ public class PhotoRescanServiceTest {
         searchReturns(Optional.of(photo));
         doThrow(new RuntimeException("S3 down")).when(draftReviewService).regenerateStandout(any(), any(), any());
 
-        PhotoRescanService.RescanResult result = service.rescan(7, Trigger.BUTTON);
+        PhotoRescanService.RescanResult result = service.rescan(7);
 
         assertEquals(Outcome.FAILED, result.outcome());
         assertNull(post.getPhotoUpgradedAt());

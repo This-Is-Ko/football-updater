@@ -127,6 +127,12 @@ Markdown code fences are stripped before parsing, and invalid output falls back 
 like any other LLM failure. At startup the app logs whether `{LLM_BASE_URL}/models` is reachable and lists the
 configured models; it never stops startup.
 
+A 502, 503 or 504 (usually a proxy in front of a server that is down or restarting), a connection error or a
+timeout is tried again after `llm.transientRetryDelaysSeconds` (10s, then 30s). If every attempt fails, LLM calls
+fail straight away for `llm.unavailableCooldownSeconds` (5 minutes), so an update run doesn't wait on a server that
+is down. Once it's back, each stage on the review pages (dashboard and phone link) has a Retry or Redo button, and
+"Retry failed stages" runs everything that failed or fell back.
+
 After each player update, new posts go into an approval queue at `/posts/review` (requires the dashboard login).
 With the LLM enabled, an editor agent picks which posts to publish, the post type and up to 5 stats to feature, and a
 caption agent writes the caption in the style of the examples in `src/main/resources/llm/caption-examples.txt`.
@@ -145,6 +151,17 @@ Create the new columns with `src/main/resources/database/post_draft_review.sql`.
 With the LLM enabled, vision QA checks each draft's rendered images and caption after they're generated and shows any
 issues (text overflow, clipped face, caption/stat mismatch, low quality, watermark) as warnings on the review page.
 It only flags issues, it never blocks approval or edits the post.
+
+Automatic summary drafts
+
+    SUMMARY_AUTO_ENABLED - Optional, default false. Build a summary draft from each of the editor's summary groups
+
+When on, each summary group the editor suggests (2 or more unposted, not rejected posts that aren't in a summary yet,
+at most `summary.auto.maxPosts`, default 12) becomes a summary draft in the review queue, with the default side image
+and the template caption. Its player posts show an "In summary #N" badge and are never put in another summary, even
+if that summary is rejected. Posting the summary takes its player posts out of the queue. A summary can't be approved
+once one of its players has been posted on her own. Create the new column with
+`src/main/resources/database/summary_drafts.sql`.
 
 Standout photo pipeline
 
@@ -184,16 +201,16 @@ Photos posted later
 
     SCHEDULER_PHOTO_RESCAN_CRON - Optional, Spring cron, default off. e.g. 0 20 */2 * * * (every 2 hours, at :20)
 
-Clubs often post their match photos hours after the draft is made. "Search photos again" on a review card searches the
-draft again in the background, and the scheduled re-scan does the same for pending drafts whose standout image has no
-photo, uses the player base image, or has an unsure match. The scheduled re-scan stops at the end of the match window,
+Clubs often post their match photos hours after the draft is made. The scheduled re-scan searches pending drafts again
+when their standout image has no photo, uses the player base image, or has an unsure match. To search one draft again
+straight away, retry its photo stage from the review page. The scheduled re-scan stops at the end of the match window,
 or photo.rescan.maxHours (36) after the draft was made, and searches at most photo.rescan.maxDraftsPerRun (20) drafts
 per run.
 
 A photo found later only replaces the current one when it's better: a photo beats the base image, a confident match
 beats an unsure one, and a match of the same kind needs a clearly higher confidence. The schedule never replaces a
 photo picked with "Use photo URL", and never uses a photo whose owner has to be asked first (it notes it on the draft,
-the button can use it). Photos the matcher turned down are remembered, so later searches only check new ones. When the
+paste it with "Use photo URL" to use it). Photos the matcher turned down are remembered, so later searches only check new ones. When the
 photo is replaced, the card says so, and approving a page opened before the change is refused so the new image is
 checked first. Needs an automatic photo source and PHOTO_MATCHER=FACE_SIDECAR. Create the columns with
 `src/main/resources/database/photo_rescan.sql`.

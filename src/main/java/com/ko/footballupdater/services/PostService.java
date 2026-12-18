@@ -10,6 +10,7 @@ import com.ko.footballupdater.models.Post;
 import com.ko.footballupdater.models.PostType;
 import com.ko.footballupdater.models.form.CreatePostDto;
 import com.ko.footballupdater.models.form.CreatePostPlayerDto;
+import com.ko.footballupdater.models.form.ImageGenParams;
 import com.ko.footballupdater.models.form.ImageUrlEntry;
 import com.ko.footballupdater.models.form.PrepareStandoutImageDto;
 import com.ko.footballupdater.models.form.PrepareSummaryPostDto;
@@ -200,8 +201,6 @@ public class PostService {
             throw new NoSuchElementException("Post ids is empty");
         }
 
-        Post summaryPost = new Post();
-        summaryPost.setPostType(PostType.SUMMARY_POST);
         List<Post> postsToInclude = new ArrayList<>();
         prepareSummaryPostDto.getPostWithSelections().forEach(postWithSelection -> {
             if (postWithSelection.isSelected()) {
@@ -216,6 +215,27 @@ public class PostService {
         if (postsToInclude.isEmpty()) {
             throw new GenerateSummaryPostException("No posts selected to use for generating summary post");
         }
+
+        Post summaryPost = buildSummaryPost(postsToInclude, prepareSummaryPostDto.getImageGenParams());
+        try {
+            postRepository.save(summaryPost);
+            log.atInfo().setMessage("Successfully created summary image and saved").log();
+        } catch (Exception ex) {
+            log.atWarn().setMessage("Something went wrong while saving summary post").setCause(ex).log();
+            throw new GenerateSummaryPostException("Something went wrong while creating summary post: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * Build a summary post from player posts: draw the summary images, upload them to S3 and write the template
+     * caption. The post is not saved.
+     *
+     * @param postsToInclude player posts to put in the summary, posts without a match team are left out
+     * @param imageGenParams side image settings, the default side image is used when null or without a URL
+     */
+    public Post buildSummaryPost(List<Post> postsToInclude, ImageGenParams imageGenParams) throws GenerateSummaryPostException {
+        Post summaryPost = new Post();
+        summaryPost.setPostType(PostType.SUMMARY_POST);
 
         // Set relevantTeam if not set
         for (Post post : postsToInclude) {
@@ -245,18 +265,16 @@ public class PostService {
         try {
             log.atInfo().setMessage(String.format("%d players have been selected to add into summary image", sortedPostsByTeam.size())).log();
             // Generate summary image using selected posts
-            imageGeneratorService.generateSummaryImage(summaryPost, sortedPostsByTeam, prepareSummaryPostDto.getImageGenParams());
+            imageGeneratorService.generateSummaryImage(summaryPost, sortedPostsByTeam, imageGenParams != null ? imageGenParams : new ImageGenParams());
             // Upload images to s3
             amazonS3Service.uploadToS3(summaryPost, false);
             // Generate caption
             summaryPost.setCaption(postHelper.generateSummaryPostCaption(sortedPostsByTeam, instagramPostProperies.getDefaultHashtags()));
-            // Save post
-            postRepository.save(summaryPost);
-            log.atInfo().setMessage("Successfully created summary image and saved").log();
         } catch (Exception ex) {
             log.atWarn().setMessage("Something went wrong while summary post").setCause(ex).log();
             throw new GenerateSummaryPostException("Something went wrong while creating summary post: " + ex.getMessage());
         }
+        return summaryPost;
     }
 
     public void createPost(CreatePostDto createPostDto) {
@@ -340,5 +358,32 @@ public class PostService {
             post.setDraftStatus(DraftStatus.APPROVED);
         }
         postRepository.save(post);
+        closeSummaryMembers(post);
+    }
+
+    /**
+     * After a summary is posted, take its player posts out of the queue so they aren't posted again.
+     * The summary is already posted, so a failure here is only logged.
+     */
+    private void closeSummaryMembers(Post summary) {
+        if (summary.getId() == null || summary.getPlayer() != null
+                || !(PostType.SUMMARY_POST.equals(summary.getPostType()) || PostType.SUMMARY_WITH_STANDOUT_IMAGE_POST.equals(summary.getPostType()))) {
+            return;
+        }
+        try {
+            for (Post member : postRepository.findBySummaryPostId(summary.getId())) {
+                if (member.isPostedStatus() || !DraftStatus.PENDING_REVIEW.equals(member.getDraftStatus())) {
+                    continue;
+                }
+                member.setDraftStatus(DraftStatus.REJECTED);
+                String note = "Posted in summary #" + summary.getId() + ".";
+                String reason = member.getLlmReason() == null || member.getLlmReason().isBlank() ? note : member.getLlmReason() + " " + note;
+                member.setLlmReason(reason.length() <= 2000 ? reason : reason.substring(0, 2000));
+                postRepository.save(member);
+            }
+        } catch (Exception ex) {
+            log.atWarn().setMessage("Summary posted but its player posts could not be taken out of the queue").setCause(ex)
+                    .addKeyValue("postId", summary.getId()).log();
+        }
     }
 }

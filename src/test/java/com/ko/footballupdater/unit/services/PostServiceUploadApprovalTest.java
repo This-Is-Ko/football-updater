@@ -2,6 +2,7 @@ package com.ko.footballupdater.unit.services;
 
 import com.ko.footballupdater.models.DraftStatus;
 import com.ko.footballupdater.models.Post;
+import com.ko.footballupdater.models.PostType;
 import com.ko.footballupdater.models.UploadDestination;
 import com.ko.footballupdater.models.form.ImageUrlEntry;
 import com.ko.footballupdater.models.form.UploadPostDto;
@@ -85,5 +86,39 @@ public class PostServiceUploadApprovalTest {
         assertFalse(post.isPostedStatus());
         assertEquals(DraftStatus.PENDING_REVIEW, post.getDraftStatus());
         verify(postRepository, never()).save(any());
+    }
+
+    @Test
+    public void uploadPost_summary_pendingMembersTakenOutOfQueue() throws Exception {
+        Post summary = new Post();
+        summary.setId(50);
+        summary.setPostType(PostType.SUMMARY_POST);
+        summary.setDraftStatus(DraftStatus.PENDING_REVIEW);
+        when(postRepository.findById(50)).thenReturn(Optional.of(summary));
+        Post pendingMember = LlmTestData.post(6, "Casey Moor");
+        pendingMember.setDraftStatus(DraftStatus.PENDING_REVIEW);
+        pendingMember.setLlmReason("Solid game.");
+        Post rejectedMember = LlmTestData.post(8, "Robin Hale");
+        rejectedMember.setDraftStatus(DraftStatus.REJECTED);
+        when(postRepository.findBySummaryPostId(50)).thenReturn(List.of(pendingMember, rejectedMember));
+        dto.setPostId(50);
+
+        postService.uploadPost(dto);
+
+        assertTrue(summary.isPostedStatus());
+        assertEquals(DraftStatus.REJECTED, pendingMember.getDraftStatus());
+        assertEquals("Solid game. Posted in summary #50.", pendingMember.getLlmReason());
+        assertFalse(pendingMember.isPostedStatus());
+        verify(postRepository).save(pendingMember);
+        verify(postRepository, never()).save(rejectedMember);
+    }
+
+    @Test
+    public void uploadPost_playerPost_noSummaryLookup() throws Exception {
+        post.setDraftStatus(DraftStatus.PENDING_REVIEW);
+
+        postService.uploadPost(dto);
+
+        verify(postRepository, never()).findBySummaryPostId(any());
     }
 }

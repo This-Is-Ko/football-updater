@@ -235,17 +235,27 @@ public class PlayerService {
                 posts.get(i).setId(saved.getId());
             }
         }
+        List<Post> summaryDrafts = new ArrayList<>();
         try {
-            postDraftService.processNewPosts(posts);
+            List<Post> built = postDraftService.processNewPosts(posts);
+            if (built != null) {
+                summaryDrafts.addAll(built);
+            }
         } catch (Exception ex) {
             log.atWarn().setMessage("Preparing drafts failed, posts keep their template captions").setCause(ex).log();
         }
+        List<Post> postsToNotify = new ArrayList<>(posts);
+        postsToNotify.addAll(summaryDrafts);
 
         // Notify Discord first: it issues the review links, which are saved with the posts below
-        response.setDiscordSent(discordNotificationService.sendNewPosts(posts));
+        response.setDiscordSent(discordNotificationService.sendNewPosts(postsToNotify));
 
         // Attempt to send email with updates
-        boolean isEmailSent = emailService.sendEmailUpdate(posts);
+        boolean isEmailSent = emailService.sendEmailUpdate(postsToNotify);
+        // Save the review link nonces issued for summary drafts
+        for (Post summaryDraft : summaryDrafts) {
+            postRepository.save(summaryDraft);
+        }
 
         response.setEmailSent(isEmailSent);
         // Update player checked status regardless of email status

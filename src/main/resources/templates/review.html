@@ -24,13 +24,15 @@
                 <div class="card-header d-flex flex-row justify-content-between">
                     <strong th:text="${post.player != null ? post.player.name : 'Summary post'}"></strong>
                     <span>
+                        <form th:replace="~{fragments/draftStages.html :: retryFailed(${post}, @{/posts/review/{id}/retry(id=${post.id})}, 'btn-sm py-0 me-1')}"></form>
                         <span th:replace="~{fragments/draftStages.html :: state(${post})}"></span>
                         <span class="badge bg-secondary" th:text="${post.postType}"></span>
+                        <span th:if="${post.summaryPostId != null}" class="badge bg-info text-dark" th:text="${'In summary #' + post.summaryPostId}" title="Also in a summary draft, posting it on its own means the summary can't be posted"></span>
                         <span th:text="${#dates.format(post.dateGenerated, 'dd-MM-yyyy HH:mm')}"></span>
                     </span>
                 </div>
                 <div class="card-body">
-                    <div th:replace="~{fragments/draftStages.html :: strip(${post})}"></div>
+                    <div th:replace="~{fragments/draftStages.html :: strip(${post}, @{/posts/review/{id}/retry(id=${post.id})})}"></div>
                     <p th:if="${post.playerMatchPerformanceStats != null AND post.playerMatchPerformanceStats.match != null}"
                        th:text="${post.playerMatchPerformanceStats.match.homeTeamName + ' vs ' + post.playerMatchPerformanceStats.match.awayTeamName}"></p>
                     <p><strong>Editor reason:</strong> <span th:text="${post.llmReasonSummary}"></span></p>
@@ -111,6 +113,14 @@
                             <label th:for="'caption-' + ${post.id}">Caption:</label>
                             <textarea th:id="'caption-' + ${post.id}" name="caption" rows="6" th:text="${post.caption}" class="form-control"></textarea>
                         </div>
+                        <div class="mb-3" th:if="${#lists.size(post.imagesUrls) > 1}">
+                            <label th:for="'image-count-' + ${post.id}">Images to post:</label>
+                            <select th:id="'image-count-' + ${post.id}" name="imageCount" class="form-select" style="max-width:260px">
+                                <option th:each="n : ${#numbers.sequence(post.imagesUrls.size(), 1, -1)}" th:value="${n}"
+                                        th:selected="${n == post.imagesUrls.size()}"
+                                        th:text="${n == post.imagesUrls.size() ? 'All ' + n + ' images' : (n == 1 and post.standoutImageFirst ? '1 - standout image only' : 'First ' + n)}"></option>
+                            </select>
+                        </div>
                         <div class="d-flex flex-row">
                             <button class="btn btn-success action-button me-2" type="submit"
                                     th:disabled="${#lists.isEmpty(post.imagesUrls) OR post.photoPermissionPending OR post.processing}"
@@ -130,13 +140,8 @@
                                     onclick="this.disabled=true; this.form.submit();">Use photo URL</button>
                         </div>
                     </form>
-                    <form th:if="${post.player != null AND photoRescanAvailable}" method="post" th:action="@{/posts/review/{id}/photo/rescan(id=${post.id})}"
-                          class="mt-2 d-flex flex-row flex-wrap align-items-center">
-                        <button class="btn btn-outline-secondary action-button me-2 mb-2" type="submit" th:disabled="${post.processing}"
-                                onclick="this.disabled=true; this.form.submit();">Search photos again</button>
-                        <span class="small text-muted mb-2" th:if="${post.photoLastRescanAt != null}"
-                              th:text="${'Last searched ' + #dates.format(post.photoLastRescanAt, 'dd-MM HH:mm') + ' (' + post.photoRescanCount + (post.photoRescanCount == 1 ? ' time)' : ' times)')}"></span>
-                    </form>
+                    <p class="small text-muted mt-2 mb-0" th:if="${post.photoLastRescanAt != null}"
+                       th:text="${'Photos searched again on a schedule, last ' + #dates.format(post.photoLastRescanAt, 'dd-MM HH:mm') + ' (' + post.photoRescanCount + (post.photoRescanCount == 1 ? ' time)' : ' times)')}"></p>
                     <form method="post" th:action="@{/posts/review/{id}/reject(id=${post.id})}" class="mt-2">
                         <button class="btn btn-danger action-button" type="submit" th:disabled="${post.processing}">Reject</button>
                     </form>

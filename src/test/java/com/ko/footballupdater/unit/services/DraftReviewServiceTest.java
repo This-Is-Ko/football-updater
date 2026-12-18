@@ -31,6 +31,7 @@ import org.mockito.MockitoAnnotations;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -83,7 +84,7 @@ public class DraftReviewServiceTest {
 
     @Test
     public void approve_pendingDraft_uploadsToInstagramWithImagesInCurrentOrder() throws Exception {
-        draftReviewService.approve(7, "Edited caption");
+        draftReviewService.approve(7, "Edited caption", null);
 
         ArgumentCaptor<UploadPostDto> captor = ArgumentCaptor.forClass(UploadPostDto.class);
         verify(postService).uploadPost(captor.capture());
@@ -100,12 +101,12 @@ public class DraftReviewServiceTest {
     @Test
     public void approve_standoutImageChangedSincePageOpened_refused() throws Exception {
         IllegalStateException ex = assertThrows(IllegalStateException.class,
-                () -> draftReviewService.approve(7, "c", "https://s3/old-standout.jpg"));
+                () -> draftReviewService.approve(7, "c", null, "https://s3/old-standout.jpg"));
 
         assertTrue(ex.getMessage().contains("changed"), ex.getMessage());
         verify(postService, never()).uploadPost(any());
 
-        draftReviewService.approve(7, "c", "https://s3/standout.jpg");
+        draftReviewService.approve(7, "c", null, "https://s3/standout.jpg");
         verify(postService).uploadPost(any());
     }
 
@@ -115,7 +116,7 @@ public class DraftReviewServiceTest {
                 (com.ko.footballupdater.services.DraftLocks) org.springframework.test.util.ReflectionTestUtils.getField(draftReviewService, "draftLocks");
         locks.tryLock(7);
 
-        assertThrows(IllegalStateException.class, () -> draftReviewService.approve(7, "c"));
+        assertThrows(IllegalStateException.class, () -> draftReviewService.approve(7, "c", null));
         assertThrows(IllegalStateException.class, () -> draftReviewService.reject(7));
         assertThrows(IllegalStateException.class, () -> draftReviewService.usePhotoUrl(7, "https://photos.example/p.jpg", null));
         verify(postService, never()).uploadPost(any());
@@ -127,8 +128,46 @@ public class DraftReviewServiceTest {
     }
 
     @Test
+    public void approve_imageCountOne_postsStandoutImageOnly() throws Exception {
+        draftReviewService.approve(7, "Edited caption", 1);
+
+        ArgumentCaptor<UploadPostDto> captor = ArgumentCaptor.forClass(UploadPostDto.class);
+        verify(postService).uploadPost(captor.capture());
+        assertEquals(List.of(
+                new ImageUrlEntry(1, "https://s3/standout.jpg"),
+                new ImageUrlEntry(0, "https://s3/stats1.jpg"),
+                new ImageUrlEntry(0, "https://s3/stats2.jpg")), captor.getValue().getImageUrls());
+    }
+
+    @Test
+    public void approve_imageCountTwo_postsFirstTwoImages() throws Exception {
+        draftReviewService.approve(7, "Edited caption", 2);
+
+        ArgumentCaptor<UploadPostDto> captor = ArgumentCaptor.forClass(UploadPostDto.class);
+        verify(postService).uploadPost(captor.capture());
+        assertEquals(List.of(
+                new ImageUrlEntry(1, "https://s3/standout.jpg"),
+                new ImageUrlEntry(2, "https://s3/stats1.jpg"),
+                new ImageUrlEntry(0, "https://s3/stats2.jpg")), captor.getValue().getImageUrls());
+    }
+
+    @Test
+    public void approve_imageCountOutOfRange_throwsWithoutUploading() throws Exception {
+        assertThrows(IllegalArgumentException.class, () -> draftReviewService.approve(7, "c", 0));
+        assertThrows(IllegalArgumentException.class, () -> draftReviewService.approve(7, "c", 4));
+        verify(postService, never()).uploadPost(any());
+    }
+
+    @Test
+    public void isStandoutImageFirst_onlyForGeneratedStandoutImage() {
+        assertEquals(false, post.isStandoutImageFirst());
+        post.setImagesUrls(new ArrayList<>(List.of("https://s3/JamieRivers_2026_12_01_standout_stat_image_1.jpg", "https://s3/stats1.jpg")));
+        assertTrue(post.isStandoutImageFirst());
+    }
+
+    @Test
     public void approve_blankCaption_usesStoredCaption() throws Exception {
-        draftReviewService.approve(7, "  ");
+        draftReviewService.approve(7, "  ", null);
 
         ArgumentCaptor<UploadPostDto> captor = ArgumentCaptor.forClass(UploadPostDto.class);
         verify(postService).uploadPost(captor.capture());
@@ -139,7 +178,7 @@ public class DraftReviewServiceTest {
     public void approve_notPending_throwsWithoutUploading() throws Exception {
         post.setDraftStatus(DraftStatus.REJECTED);
 
-        assertThrows(IllegalStateException.class, () -> draftReviewService.approve(7, "c"));
+        assertThrows(IllegalStateException.class, () -> draftReviewService.approve(7, "c", null));
         verify(postService, never()).uploadPost(any());
     }
 
@@ -150,7 +189,7 @@ public class DraftReviewServiceTest {
         post.setCaptionStage(StageStatus.DONE, null);
         post.setQaStage(StageStatus.RUNNING, null);
 
-        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> draftReviewService.approve(7, "c"));
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> draftReviewService.approve(7, "c", null));
         assertTrue(ex.getMessage().contains("waiting for Vision QA"), ex.getMessage());
         assertThrows(IllegalStateException.class, () -> draftReviewService.reject(7));
         verify(postService, never()).uploadPost(any());
@@ -158,7 +197,7 @@ public class DraftReviewServiceTest {
 
         // Once the stage finishes the draft can be approved
         post.setQaStage(StageStatus.FAILED, "QA call failed: overloaded");
-        draftReviewService.approve(7, "c");
+        draftReviewService.approve(7, "c", null);
         verify(postService).uploadPost(any());
     }
 
@@ -166,7 +205,7 @@ public class DraftReviewServiceTest {
     public void approve_alreadyPosted_throwsWithoutUploading() throws Exception {
         post.setPostedStatus(true);
 
-        assertThrows(IllegalStateException.class, () -> draftReviewService.approve(7, "c"));
+        assertThrows(IllegalStateException.class, () -> draftReviewService.approve(7, "c", null));
         verify(postService, never()).uploadPost(any());
     }
 
@@ -174,7 +213,7 @@ public class DraftReviewServiceTest {
     public void approve_noImages_throws() throws Exception {
         post.setImagesUrls(new ArrayList<>());
 
-        assertThrows(IllegalStateException.class, () -> draftReviewService.approve(7, "c"));
+        assertThrows(IllegalStateException.class, () -> draftReviewService.approve(7, "c", null));
         verify(postService, never()).uploadPost(any());
     }
 
@@ -182,10 +221,10 @@ public class DraftReviewServiceTest {
     public void approve_uploadFails_draftStaysPending() throws Exception {
         org.mockito.Mockito.doThrow(new Exception("Instagram down")).when(postService).uploadPost(any());
 
-        assertThrows(Exception.class, () -> draftReviewService.approve(7, "c"));
+        assertThrows(Exception.class, () -> draftReviewService.approve(7, "c", null));
         assertEquals(DraftStatus.PENDING_REVIEW, post.getDraftStatus());
         // A later retry isn't blocked by the in-progress guard
-        assertThrows(Exception.class, () -> draftReviewService.approve(7, "c"));
+        assertThrows(Exception.class, () -> draftReviewService.approve(7, "c", null));
         verify(postService, org.mockito.Mockito.times(2)).uploadPost(any());
     }
 
@@ -194,7 +233,7 @@ public class DraftReviewServiceTest {
         post.setPhotoAccount("fanphotos");
         post.setPhotoPermissionStatus(com.ko.footballupdater.models.PhotoPermissionStatus.PENDING);
 
-        assertThrows(IllegalStateException.class, () -> draftReviewService.approve(7, "c"));
+        assertThrows(IllegalStateException.class, () -> draftReviewService.approve(7, "c", null));
         verify(postService, never()).uploadPost(any());
     }
 
@@ -202,7 +241,7 @@ public class DraftReviewServiceTest {
     public void approve_instagramPhoto_addsCreditOnce() throws Exception {
         post.setPhotoAccount("matildas");
 
-        draftReviewService.approve(7, "Great game\n");
+        draftReviewService.approve(7, "Great game\n", null);
 
         ArgumentCaptor<UploadPostDto> captor = ArgumentCaptor.forClass(UploadPostDto.class);
         verify(postService).uploadPost(captor.capture());
@@ -312,5 +351,65 @@ public class DraftReviewServiceTest {
 
         assertEquals(DraftStatus.PENDING_REVIEW, post.getDraftStatus());
         verify(postRepository).save(post);
+    }
+
+    private Post pendingSummary() {
+        Post summary = new Post();
+        summary.setId(50);
+        summary.setPostType(PostType.SUMMARY_POST);
+        summary.setDraftStatus(DraftStatus.PENDING_REVIEW);
+        summary.setImagesUrls(new ArrayList<>(List.of("https://s3/summary1.jpg")));
+        when(postService.getPostById(50)).thenReturn(summary);
+        return summary;
+    }
+
+    @Test
+    public void approve_summaryWithUnpostedMembers_uploads() throws Exception {
+        pendingSummary();
+        post.setSummaryPostId(50);
+        when(postRepository.findBySummaryPostId(50)).thenReturn(List.of(post));
+
+        draftReviewService.approve(50, "Summary caption", null);
+
+        verify(postService).uploadPost(any());
+    }
+
+    @Test
+    public void approve_summaryWithPostedMember_refusedWithoutUploading() throws Exception {
+        pendingSummary();
+        post.setSummaryPostId(50);
+        post.setPostedStatus(true);
+        when(postRepository.findBySummaryPostId(50)).thenReturn(List.of(post));
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> draftReviewService.approve(50, null, null));
+
+        assertTrue(ex.getMessage().contains("Jamie Rivers"));
+        verify(postService, never()).uploadPost(any());
+    }
+
+    @Test
+    public void restore_memberOfPostedSummary_refused() {
+        Post summary = pendingSummary();
+        summary.setPostedStatus(true);
+        post.setDraftStatus(DraftStatus.REJECTED);
+        post.setSummaryPostId(50);
+        when(postRepository.findById(50)).thenReturn(Optional.of(summary));
+
+        assertThrows(IllegalStateException.class, () -> draftReviewService.restore(7));
+
+        assertEquals(DraftStatus.REJECTED, post.getDraftStatus());
+    }
+
+    @Test
+    public void restore_memberOfRejectedSummary_backToPending() {
+        Post summary = pendingSummary();
+        summary.setDraftStatus(DraftStatus.REJECTED);
+        post.setDraftStatus(DraftStatus.REJECTED);
+        post.setSummaryPostId(50);
+        when(postRepository.findById(50)).thenReturn(Optional.of(summary));
+
+        draftReviewService.restore(7);
+
+        assertEquals(DraftStatus.PENDING_REVIEW, post.getDraftStatus());
     }
 }

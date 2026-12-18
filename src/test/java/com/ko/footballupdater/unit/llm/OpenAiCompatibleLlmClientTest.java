@@ -66,6 +66,8 @@ public class OpenAiCompatibleLlmClientTest {
         });
         server.createContext("/v1/models", exchange -> respond(exchange,
                 Reply.ok("{\"object\":\"list\",\"data\":[{\"id\":\"text-model\"},{\"id\":\"other-model\"}]}")));
+        // Several threads, so a retry isn't queued behind a slow reply the client already gave up on
+        server.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(4));
         server.start();
 
         llmProperties = new LlmProperties();
@@ -75,6 +77,8 @@ public class OpenAiCompatibleLlmClientTest {
         llmProperties.setModel("text-model");
         llmProperties.setVisionModel("vision-model");
         llmProperties.setTimeoutSeconds(5);
+        // Retry brief errors without waiting, so tests stay fast
+        llmProperties.setTransientRetryDelaysSeconds(new ArrayList<>(List.of(0, 0)));
         client = new OpenAiCompatibleLlmClient(llmProperties);
     }
 
@@ -199,6 +203,7 @@ public class OpenAiCompatibleLlmClientTest {
     @Test
     public void slowServer_timesOutWithLlmException() {
         llmProperties.setTimeoutSeconds(1);
+        llmProperties.setTransientRetryDelaysSeconds(new ArrayList<>());
         client = new OpenAiCompatibleLlmClient(llmProperties);
         handler = request -> new Reply(200, completion("{\"name\":\"late\",\"values\":[]}"), 4000);
 
@@ -277,6 +282,91 @@ public class OpenAiCompatibleLlmClientTest {
 
         LlmHealthCheckRunner.HealthResult result = runner.check();
         assertFalse(result.reachable());
+    }
+
+    @Test
+    public void badGatewayThenOk_retriedAndSucceeds() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        handler = request -> calls.incrementAndGet() == 1
+                ? new Reply(502, "", 0)
+                : Reply.ok(completion("{\"name\":\"abc\",\"values\":[]}"));
+
+        Sample sample = client.generateStructured("s", "u", Sample.class);
+
+        assertEquals("abc", sample.name());
+        assertEquals(2, requests.size());
+        // Still asks with json_schema: a 5xx is not a response_format rejection
+        assertEquals("json_schema", requests.get(1).path("response_format").path("type").asText());
+    }
+
+    @Test
+    public void badGatewayEveryTime_failsAfterAllAttempts_thenPausesUntilCleared() throws Exception {
+        handler = request -> new Reply(502, "", 0);
+
+        LlmException first = assertThrows(LlmException.class, () -> client.generateStructured("s", "u", Sample.class));
+        assertEquals(3, requests.size());
+        assertTrue(first.getMessage().contains("502"), first.getMessage());
+        assertTrue(first.getMessage().contains("tried 3 times"), first.getMessage());
+
+        // Server marked unavailable: fails straight away without a request
+        LlmException paused = assertThrows(LlmException.class, () -> client.generateStructured("s", "u", Sample.class));
+        assertEquals(3, requests.size());
+        assertTrue(paused.getMessage().contains("LLM server unavailable"), paused.getMessage());
+
+        // A reviewer retry clears the pause and really calls the server
+        handler = request -> Reply.ok(completion("{\"name\":\"back\",\"values\":[]}"));
+        client.clearUnavailable();
+        assertEquals("back", client.generateStructured("s", "u", Sample.class).name());
+        assertEquals(4, requests.size());
+    }
+
+    @Test
+    public void cooldownOff_noPause() {
+        llmProperties.setUnavailableCooldownSeconds(0);
+        handler = request -> new Reply(503, "", 0);
+
+        assertThrows(LlmException.class, () -> client.generateStructured("s", "u", Sample.class));
+        assertThrows(LlmException.class, () -> client.generateStructured("s", "u", Sample.class));
+        assertEquals(6, requests.size());
+    }
+
+    @Test
+    public void serverErrorAndBadRequest_notRetried() throws Exception {
+        handler = request -> new Reply(500, "{\"error\":\"boom\"}", 0);
+        assertThrows(LlmException.class, () -> client.generateStructured("s", "u", Sample.class));
+        assertEquals(1, requests.size());
+
+        // 4xx still only steps down the response format, never retries the same mode
+        requests.clear();
+        handler = request -> new Reply(400, "{\"error\":\"bad\"}", 0);
+        assertThrows(LlmException.class, () -> client.generateStructured("s", "u", Sample.class));
+        assertEquals(3, requests.size());
+
+        // Neither marks the server unavailable
+        handler = request -> Reply.ok(completion("{\"name\":\"ok\",\"values\":[]}"));
+        assertEquals("ok", client.generateStructured("s", "u", Sample.class).name());
+    }
+
+    @Test
+    public void timeout_retried() throws Exception {
+        llmProperties.setTimeoutSeconds(1);
+        llmProperties.setTransientRetryDelaysSeconds(new ArrayList<>(List.of(0)));
+        client = new OpenAiCompatibleLlmClient(llmProperties);
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        handler = request -> calls.incrementAndGet() == 1
+                ? new Reply(200, completion("{\"name\":\"late\",\"values\":[]}"), 2500)
+                : Reply.ok(completion("{\"name\":\"quick\",\"values\":[]}"));
+
+        assertEquals("quick", client.generateStructured("s", "u", Sample.class).name());
+    }
+
+    @Test
+    public void connectionRefused_retriedThenFails() {
+        llmProperties.setBaseUrl("http://127.0.0.1:1/v1");
+        client = new OpenAiCompatibleLlmClient(llmProperties);
+
+        LlmException ex = assertThrows(LlmException.class, () -> client.generateStructured("s", "u", Sample.class));
+        assertTrue(ex.getMessage().contains("tried 3 times"), ex.getMessage());
     }
 
     @Test

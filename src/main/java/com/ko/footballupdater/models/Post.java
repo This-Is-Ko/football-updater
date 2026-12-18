@@ -111,6 +111,13 @@ public class Post {
     private DraftStatus draftStatus;
 
     /**
+     * The summary draft this player post was put into, or null. A linked post is never put into another
+     * automatic summary, whatever happened to that summary.
+     */
+    @Column(name = "summary_post_id")
+    private Integer summaryPostId;
+
+    /**
      * Why the editor (LLM or rule-based fallback) picked this post type and stats, shown to the reviewer.
      */
     @Column(name = "llm_reason", columnDefinition = "TEXT")
@@ -238,7 +245,7 @@ public class Post {
     private String qaNote;
 
     /**
-     * Times a later photo search ran on this draft (the button or the scheduled re-scan).
+     * Times a later photo search ran on this draft (the scheduled re-scan).
      */
     @Column(name = "photo_rescan_count")
     private Integer photoRescanCount;
@@ -289,6 +296,14 @@ public class Post {
         }
         // The converter turns an empty column into a single empty string
         return featuredStats.stream().filter(stat -> stat != null && !stat.isBlank()).toList();
+    }
+
+    /**
+     * True when the first image is a generated standout image, so posting one image posts the standout alone.
+     */
+    public boolean isStandoutImageFirst() {
+        return imagesUrls != null && !imagesUrls.isEmpty() && imagesUrls.get(0) != null
+                && imagesUrls.get(0).contains("_standout_stat_image_");
     }
 
     /**
@@ -409,6 +424,14 @@ public class Post {
      */
     public DraftStages.StageBadge getDraftStateBadge() {
         return DraftStages.draftState(this);
+    }
+
+    /**
+     * True when "Retry failed stages" has something to run: a stage failed or fell back and the draft isn't being
+     * prepared.
+     */
+    public boolean isRetryFailedAvailable() {
+        return DraftStages.canRetry(this, RetryStage.FAILED);
     }
 
     public List<String> getImagesUrls() {

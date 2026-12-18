@@ -5,6 +5,9 @@ import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Configuration for the LLM editor and caption agents.
  */
@@ -65,6 +68,18 @@ public class LlmProperties {
      * Request timeout in seconds.
      */
     private long timeoutSeconds = 120;
+
+    /**
+     * Waits, in seconds, before trying an OpenAI-compatible request again after a 502, 503 or 504, a connection
+     * error or a timeout. One retry per entry, empty for none.
+     */
+    private List<Integer> transientRetryDelaysSeconds = new ArrayList<>(List.of(10, 30));
+
+    /**
+     * After a request fails every attempt with one of those errors, further requests fail straight away for this
+     * many seconds instead of waiting on a server that is down. 0 turns this off.
+     */
+    private long unavailableCooldownSeconds = 300;
 
     /**
      * Location of the few-shot caption examples, editable to match the account's voice.

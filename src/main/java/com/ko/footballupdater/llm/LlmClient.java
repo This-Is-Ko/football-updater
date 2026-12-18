@@ -30,4 +30,11 @@ public interface LlmClient {
      * sent to the given model (e.g. the vision model).
      */
     <T> T generateStructured(String model, String systemPrompt, String userPrompt, List<LlmImage> images, Class<T> responseType) throws LlmException;
+
+    /**
+     * Forget that the server looked unavailable, so the next call is really made. Used before a retry the
+     * reviewer asked for. Does nothing for clients that don't track availability.
+     */
+    default void clearUnavailable() {
+    }
 }

@@ -1,7 +1,10 @@
 package com.ko.footballupdater.controllers.views;
 
+import com.ko.footballupdater.models.DraftStatus;
 import com.ko.footballupdater.models.Post;
+import com.ko.footballupdater.models.RetryStage;
 import com.ko.footballupdater.services.DraftReviewService;
+import com.ko.footballupdater.services.DraftStageRetryService;
 import com.ko.footballupdater.services.ReviewLinkService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,6 +16,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -33,27 +39,64 @@ public class PhoneReviewViewController {
     @Autowired
     private DraftReviewService draftReviewService;
 
+    @Autowired
+    private DraftStageRetryService draftStageRetryService;
+
     @GetMapping("/{token}")
     public String view(@PathVariable("token") String token, Model model) {
-        Optional<Post> post = reviewLinkService.resolve(token);
+        Optional<Post> post = reviewLinkService.resolveForView(token);
         if (post.isEmpty()) {
             return result(model, "This link has expired or was already used.", false);
+        }
+        if (post.get().isPostedStatus()) {
+            return result(model, "Already posted.", true);
+        }
+        if (DraftStatus.REJECTED.equals(post.get().getDraftStatus())) {
+            return result(model, post.get().getLlmReason() != null && post.get().getLlmReason().startsWith("Skipped by editor")
+                    ? "The editor left this post out. Restore it from the dashboard if you want it."
+                    : "This draft was rejected. Restore it from the dashboard if you want it.", false);
+        }
+        if (!DraftStatus.PENDING_REVIEW.equals(post.get().getDraftStatus())) {
+            return result(model, "This draft is no longer waiting for review.", false);
         }
         model.addAttribute("post", post.get());
         model.addAttribute("token", token);
         return VIEW;
     }
 
+    /**
+     * Runs a stage again. The link stays usable: a retry doesn't approve or reject anything.
+     */
+    @PostMapping("/{token}/retry")
+    public String retry(@PathVariable("token") String token, @RequestParam("stage") RetryStage stage, Model model,
+                        RedirectAttributes redirectAttributes) {
+        Optional<Post> post = reviewLinkService.resolve(token);
+        if (post.isEmpty()) {
+            return result(model, "This link has expired or was already used.", false);
+        }
+        try {
+            List<RetryStage> stages = draftStageRetryService.startRetry(post.get().getId(), stage);
+            redirectAttributes.addFlashAttribute("message", "Retrying " + DraftStageRetryService.describe(stages) + "…");
+            redirectAttributes.addFlashAttribute("messageType", "success");
+        } catch (Exception ex) {
+            log.atWarn().setMessage("Retrying draft stage from phone link failed").setCause(ex).addKeyValue("postId", post.get().getId()).log();
+            redirectAttributes.addFlashAttribute("message", "Retry failed - " + ex.getMessage());
+            redirectAttributes.addFlashAttribute("messageType", "error");
+        }
+        return "redirect:/review/" + token;
+    }
+
     @PostMapping("/{token}/approve")
     public String approve(@PathVariable("token") String token,
                           @RequestParam(value = "caption", required = false) String caption,
+                          @RequestParam(value = "imageCount", required = false) Integer imageCount,
                           @RequestParam(value = "shownFirstImage", required = false) String shownFirstImage, Model model) {
         Optional<Post> post = reviewLinkService.consume(token);
         if (post.isEmpty()) {
             return result(model, "This link has expired or was already used.", false);
         }
         try {
-            draftReviewService.approve(post.get().getId(), caption, shownFirstImage);
+            draftReviewService.approve(post.get().getId(), caption, imageCount, shownFirstImage);
             return result(model, "Approved and posted to Instagram.", true);
         } catch (Exception ex) {
             log.atError().setMessage("Approving draft from phone link failed").setCause(ex).addKeyValue("postId", post.get().getId()).log();

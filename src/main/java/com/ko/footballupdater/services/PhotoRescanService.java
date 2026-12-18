@@ -16,8 +16,6 @@ import com.ko.footballupdater.photo.PhotoCandidate;
 import com.ko.footballupdater.models.PhotoPermission;
 import com.ko.footballupdater.photo.PhotoPipelineService;
 import com.ko.footballupdater.repositories.PostRepository;
-import com.ko.footballupdater.utils.OpenEntityManagerRunner;
-import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -41,31 +39,21 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
- * Searches a pending draft again for a standout photo, for photos the club posted after the draft was made, and
- * redraws the standout image when a better photo turns up. Runs from the "Search photos again" button on the review
- * page and on a schedule (scheduler.photoRescan.cron).
+ * Searches pending drafts again for a standout photo, for photos the club posted after the draft was made, and
+ * redraws the standout image when a better photo turns up. Runs on a schedule (scheduler.photoRescan.cron). A
+ * reviewer who wants another photo straight away can retry the photo stage from the review page.
  */
 @Slf4j
 @Service
 public class PhotoRescanService {
 
-    /** Who asked for the search. The button may use photos that need the owner's permission, the schedule doesn't. */
-    public enum Trigger {
-        BUTTON,
-        SCHEDULED
-    }
-
     public enum Outcome {
         UPGRADED,
         NO_BETTER,
         NOT_ELIGIBLE,
-        FAILED,
-        /** The search runs in the background. */
-        STARTED
+        FAILED
     }
 
     public record RescanResult(Outcome outcome, String message) {
@@ -74,7 +62,7 @@ public class PhotoRescanService {
     public record RunSummary(int searched, int upgraded, int failed) {
     }
 
-    // Seen keys of photos that need the owner's permission: only the scheduled search skips them
+    // Seen keys of photos that need the owner's permission, which the scheduled search never uses
     static final String ASK_FIRST_PREFIX = "a:";
     static final String SEARCHING_NOTE = "searching again for a newer photo";
     private static final String BUSY = "Another action is running on this draft, try again in a moment";
@@ -102,20 +90,6 @@ public class PhotoRescanService {
     @Autowired
     private DraftLocks draftLocks;
 
-    @Autowired
-    private OpenEntityManagerRunner openEntityManagerRunner;
-
-    private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
-        Thread thread = new Thread(r, "photo-rescan");
-        thread.setDaemon(true);
-        return thread;
-    });
-
-    @PreDestroy
-    void shutdown() {
-        executor.shutdownNow();
-    }
-
     @Value("${scheduler.zone:UTC}")
     private String zone = "UTC";
 
@@ -140,12 +114,12 @@ public class PhotoRescanService {
             if (searched >= max) {
                 break;
             }
-            if (ineligibleReason(draft, Trigger.SCHEDULED, now) != null) {
+            if (ineligibleReason(draft, now) != null) {
                 continue;
             }
             searched++;
             try {
-                RescanResult result = rescan(draft.getId(), Trigger.SCHEDULED);
+                RescanResult result = rescan(draft.getId());
                 if (result.outcome() == Outcome.UPGRADED) {
                     upgraded++;
                 } else if (result.outcome() == Outcome.FAILED) {
@@ -162,60 +136,18 @@ public class PhotoRescanService {
     /**
      * Search one draft again and use the photo found if it's better than the current one. Waits for the search.
      */
-    public RescanResult rescan(Integer postId, Trigger trigger) {
+    public RescanResult rescan(Integer postId) {
         if (!draftLocks.tryLock(postId)) {
             return new RescanResult(Outcome.NOT_ELIGIBLE, BUSY);
         }
         try {
-            Started started = start(postId, trigger);
+            Started started = start(postId);
             if (started.refused() != null) {
                 return started.refused();
             }
-            return complete(postId, trigger, started);
+            return complete(postId, started);
         } finally {
             draftLocks.unlock(postId);
-        }
-    }
-
-    /**
-     * Start searching one draft again in the background, for the review page button: the search can take minutes
-     * with face matching. The photo stage shows the search as running and the page refreshes until it's done.
-     */
-    public RescanResult rescanInBackground(Integer postId) {
-        if (!draftLocks.tryLock(postId)) {
-            return new RescanResult(Outcome.NOT_ELIGIBLE, BUSY);
-        }
-        boolean handedOff = false;
-        try {
-            Started started = start(postId, Trigger.BUTTON);
-            if (started.refused() != null) {
-                return started.refused();
-            }
-            executor.submit(() -> {
-                try {
-                    RescanResult result = openEntityManagerRunner.run(() -> complete(postId, Trigger.BUTTON, started));
-                    log.atInfo().setMessage("Photo search again from the review page: " + result.message())
-                            .addKeyValue("postId", postId).addKeyValue("outcome", result.outcome()).log();
-                } catch (Exception ex) {
-                    log.atWarn().setMessage("Photo search again from the review page failed").setCause(ex).addKeyValue("postId", postId).log();
-                    try {
-                        openEntityManagerRunner.run(() -> {
-                            postRepository.findById(postId).ifPresent(post -> restoreStage(post, started.previousStatus(), started.previousNote()));
-                            return null;
-                        });
-                    } catch (Exception restoreEx) {
-                        log.atWarn().setMessage("Unable to reset the photo stage").setCause(restoreEx).addKeyValue("postId", postId).log();
-                    }
-                } finally {
-                    draftLocks.unlock(postId);
-                }
-            });
-            handedOff = true;
-            return new RescanResult(Outcome.STARTED, "Searching for a newer photo, the draft updates when it's done");
-        } finally {
-            if (!handedOff) {
-                draftLocks.unlock(postId);
-            }
         }
     }
 
@@ -225,9 +157,9 @@ public class PhotoRescanService {
     record Started(StageStatus previousStatus, String previousNote, RescanResult refused) {
     }
 
-    private Started start(Integer postId, Trigger trigger) {
+    private Started start(Integer postId) {
         Post post = postService.getPostById(postId);
-        String ineligible = ineligibleReason(post, trigger, clock.instant());
+        String ineligible = ineligibleReason(post, clock.instant());
         if (ineligible == null) {
             try {
                 draftReviewService.standoutStats(post);
@@ -245,7 +177,7 @@ public class PhotoRescanService {
         return started;
     }
 
-    private RescanResult complete(Integer postId, Trigger trigger, Started started) {
+    private RescanResult complete(Integer postId, Started started) {
         Instant now = clock.instant();
         StageStatus previousStatus = started.previousStatus();
         String previousNote = started.previousNote();
@@ -255,7 +187,7 @@ public class PhotoRescanService {
         }
         Post post = loaded.get();
         PhotoTier currentTier = PhotoTier.of(post);
-        RescanFilter filter = new RescanFilter(post, currentTier, trigger);
+        RescanFilter filter = new RescanFilter(post, currentTier);
         DraftReviewService.StandoutStats stats;
         PhotoPipelineService.AutomaticPhotoSearch search;
         try {
@@ -284,7 +216,7 @@ public class PhotoRescanService {
             fresh.setLlmReason(withSearchNotes(fresh, search.notes(), "searched again " + format(now), false, null));
             postRepository.save(fresh);
             log.atInfo().setMessage("Photo search again found no better photo").addKeyValue("postId", postId)
-                    .addKeyValue("trigger", trigger).log();
+                    .log();
             return new RescanResult(Outcome.NO_BETTER, "No better photo found yet, the photo search notes on the draft say what was checked");
         }
 
@@ -303,14 +235,14 @@ public class PhotoRescanService {
         fresh.setLlmReason(withSearchNotes(fresh, List.of(), null, true, from));
         postRepository.save(fresh);
         log.atInfo().setMessage("Photo search again replaced the standout photo").addKeyValue("postId", postId)
-                .addKeyValue("trigger", trigger).addKeyValue("from", from).addKeyValue("replaced", currentTier).log();
+                .addKeyValue("from", from).addKeyValue("replaced", currentTier).log();
         return new RescanResult(Outcome.UPGRADED, "Found a better photo from " + from + " and redrew the standout image, check it before approving");
     }
 
     /**
      * Why the draft can't be searched again now, or null when it can.
      */
-    public String ineligibleReason(Post post, Trigger trigger, Instant now) {
+    public String ineligibleReason(Post post, Instant now) {
         if (!DraftStatus.PENDING_REVIEW.equals(post.getDraftStatus())) {
             return "Post is not pending review";
         }
@@ -328,9 +260,6 @@ public class PhotoRescanService {
         }
         if (NoOpPlayerMatcher.NAME.equalsIgnoreCase(photoProperties.getMatcher().trim())) {
             return "PHOTO_MATCHER is NOOP, which never accepts automatic photos";
-        }
-        if (trigger == Trigger.BUTTON) {
-            return null;
         }
         if (post.getPhotoStatus() == null || post.getPhotoStatus() == StageStatus.SKIPPED) {
             return "Not a standout pick";
@@ -351,13 +280,6 @@ public class PhotoRescanService {
         return null;
     }
 
-    /**
-     * True when searching again can find anything: an automatic photo source and a real matcher are configured.
-     */
-    public boolean isAvailable() {
-        return hasAutomaticSource() && !NoOpPlayerMatcher.NAME.equalsIgnoreCase(photoProperties.getMatcher().trim());
-    }
-
     private boolean hasAutomaticSource() {
         return photoProperties.getSources().stream()
                 .map(name -> name.trim().toUpperCase(Locale.ROOT))
@@ -365,14 +287,14 @@ public class PhotoRescanService {
     }
 
     /**
-     * True when a photo of the found tier and confidence should replace the current one. A reviewer's photo is only
-     * replaced from the button, and only by a confident match. Automatic photos of the same tier need a clearly higher
-     * confidence, so the image doesn't change back and forth.
+     * True when a photo of the found tier and confidence should replace the current one. A reviewer's photo is never
+     * replaced. Automatic photos of the same tier need a clearly higher confidence, so the image doesn't change back
+     * and forth.
      */
     public static boolean isUpgrade(PhotoTier current, Double currentConfidence, PhotoTier found, double foundConfidence,
-                                    Trigger trigger, double minConfidenceGain) {
+                                    double minConfidenceGain) {
         if (current == PhotoTier.MANUAL) {
-            return trigger == Trigger.BUTTON && found == PhotoTier.CONFIDENT;
+            return false;
         }
         if (found.ordinal() > current.ordinal()) {
             return true;
@@ -414,23 +336,18 @@ public class PhotoRescanService {
         private final String currentKey;
         private final PhotoTier currentTier;
         private final Double currentConfidence;
-        private final Trigger trigger;
 
-        RescanFilter(Post post, PhotoTier currentTier, Trigger trigger) {
+        RescanFilter(Post post, PhotoTier currentTier) {
             this.seen = parseSeen(post.getPhotoRescanSeen());
             this.currentKey = post.getPhotoSourceUrl() != null ? photoKey(post.getPhotoSourceUrl()) : null;
             this.currentTier = currentTier;
             this.currentConfidence = post.getPhotoMatchConfidence();
-            this.trigger = trigger;
         }
 
         @Override
         public boolean shouldTry(PhotoCandidate candidate) {
             String key = photoKey(candidate.url());
-            if (key.equals(currentKey) || seen.contains(key)) {
-                return false;
-            }
-            return trigger == Trigger.BUTTON || !seen.contains(ASK_FIRST_PREFIX + key);
+            return !key.equals(currentKey) && !seen.contains(key) && !seen.contains(ASK_FIRST_PREFIX + key);
         }
 
         @Override
@@ -443,12 +360,12 @@ public class PhotoRescanService {
         @Override
         public String rejectReason(PhotoCandidate candidate, MatchResult result) {
             String key = photoKey(candidate.url());
-            if (trigger == Trigger.SCHEDULED && PhotoPermission.ASK_FIRST.equals(candidate.permission())) {
+            if (PhotoPermission.ASK_FIRST.equals(candidate.permission())) {
                 newlySeen.add(ASK_FIRST_PREFIX + key);
-                return "matches but needs the owner's permission, press \"Search photos again\" to use it";
+                return "matches but needs the owner's permission, paste it with \"Use photo URL\" to use it";
             }
             PhotoTier found = result.confidence() < confidentSimilarity() ? PhotoTier.FLAGGED : PhotoTier.CONFIDENT;
-            if (!isUpgrade(currentTier, currentConfidence, found, result.confidence(), trigger,
+            if (!isUpgrade(currentTier, currentConfidence, found, result.confidence(),
                     photoProperties.getRescan().getMinConfidenceGain())) {
                 // The current photo only gets better, so this one won't be better later either
                 newlySeen.add(key);

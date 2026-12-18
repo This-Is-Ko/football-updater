@@ -32,6 +32,12 @@ public class PhotoProperties {
      */
     private String framer = "CENTER";
 
+    /**
+     * Automatic photos whose shorter side is below this many pixels are only used when no larger match is found,
+     * since the standout canvas (1000px) would have to enlarge them and they look soft.
+     */
+    private int preferredMinShortSide = 1000;
+
     private long maxDownloadBytes = 10L * 1024 * 1024;
 
     private int downloadTimeoutSeconds = 10;
