@@ -24,3 +24,9 @@
 .draft-stage-retry               { margin-top: 2px; }
 .draft-stage-retry .btn          { padding: 0 6px; font-size: 0.8rem; }
 .draft-stage-retry .btn-link     { padding-left: 0; text-decoration: underline; }
+
+.settings-table                  { table-layout: fixed; }
+.settings-table td               { overflow-wrap: anywhere; }
+.settings-table th:nth-child(1)  { width: 30%; }
+.settings-table th:nth-child(2)  { width: 25%; }
+.settings-table th:nth-child(3)  { width: 15%; }

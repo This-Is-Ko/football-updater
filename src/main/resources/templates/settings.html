@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+    <head th:insert="~{fragments/head.html :: head (title='Football Updater | Settings')}">
+    </head>
+    <body>
+        <div class="container">
+            <div th:replace="~{fragments/header.html :: header}"></div>
+            <br>
+            <h2>Settings</h2>
+            <p class="text-muted">Read-only. To change a value, edit application-prod.properties in CONFIG_DIR and restart
+                the footballupdater container. Secrets show only whether they are set and how long they are.</p>
+
+            <div th:if="${not #lists.isEmpty(warnings)}" class="alert alert-warning">
+                <strong th:text="${#lists.size(warnings) == 1 ? '1 setting needs a look' : #lists.size(warnings) + ' settings need a look'}"></strong>
+                <ul class="mb-0">
+                    <li th:each="w : ${warnings}"><code th:text="${w.envKey}"></code>: <span th:text="${w.note}"></span></li>
+                </ul>
+            </div>
+
+            <input id="settings-filter" type="search" class="form-control mb-3" placeholder="Filter by key or description"
+                   aria-label="Filter settings">
+
+            <div class="card mb-3 settings-group" th:each="entry : ${groups}">
+                <div class="card-header"><strong th:text="${entry.key}"></strong></div>
+                <div class="table-responsive">
+                    <table class="table table-sm mb-0 settings-table">
+                        <thead>
+                            <tr>
+                                <th>Key</th>
+                                <th>Value</th>
+                                <th>Source</th>
+                                <th>What it's for</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr th:each="s : ${entry.value}" class="settings-row"
+                                th:classappend="${s.status.name() == 'WARNING' ? 'table-warning' : ''}"
+                                th:attr="data-search=${#strings.toLowerCase(s.envKey + ' ' + (s.propertyKey ?: '') + ' ' + s.description)}">
+                                <td>
+                                    <code th:text="${s.envKey}"></code>
+                                    <div class="small text-muted" th:if="${s.propertyKey}" th:text="${s.propertyKey}"></div>
+                                </td>
+                                <td class="settings-value">
+                                    <span th:if="${s.secret}" class="badge"
+                                          th:classappend="${s.value == 'Not set' ? 'text-bg-secondary' : 'text-bg-success'}"
+                                          th:text="${s.value}"></span>
+                                    <span th:if="${!s.secret and s.blank}" class="text-muted fst-italic">blank</span>
+                                    <code th:if="${!s.secret and !s.blank}" th:text="${s.value}"></code>
+                                    <div class="small" th:if="${s.note}" th:text="${s.note}"
+                                         th:classappend="${s.status.name() == 'WARNING' ? 'text-warning-emphasis' : 'text-muted'}"></div>
+                                </td>
+                                <td class="small" th:text="${s.source}"></td>
+                                <td class="small" th:text="${s.description}"></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <details class="mb-3">
+                <summary>Fixed in code</summary>
+                <p class="text-muted small mt-2">Set in application.properties without an env key, so these change only with
+                    a code change.</p>
+                <div class="table-responsive">
+                    <table class="table table-sm settings-table">
+                        <thead>
+                            <tr>
+                                <th>Property</th>
+                                <th>Value</th>
+                                <th>What it's for</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr th:each="f : ${fixed}">
+                                <td><code th:text="${f.key}"></code></td>
+                                <td class="settings-value"><code th:text="${f.value ?: '(not set)'}"></code></td>
+                                <td class="small" th:text="${f.description}"></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+
+            <details class="mb-5">
+                <summary>Set on the stack, not shown here</summary>
+                <p class="text-muted small mt-2">Set in stack.env or docker-compose.yml for the other containers. The app
+                    can't read these.</p>
+                <ul class="small">
+                    <li th:each="k : ${stack}"><code th:text="${k.key}"></code>: <span th:text="${k.description}"></span></li>
+                </ul>
+            </details>
+        </div>
+        <script>
+            document.getElementById('settings-filter').addEventListener('input', function () {
+                var query = this.value.trim().toLowerCase();
+                document.querySelectorAll('.settings-group').forEach(function (group) {
+                    var shown = 0;
+                    group.querySelectorAll('.settings-row').forEach(function (row) {
+                        var match = !query || row.dataset.search.indexOf(query) !== -1;
+                        row.style.display = match ? '' : 'none';
+                        if (match) shown++;
+                    });
+                    group.style.display = shown ? '' : 'none';
+                });
+            });
+        </script>
+    </body>
+</html>
