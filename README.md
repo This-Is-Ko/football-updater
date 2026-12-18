@@ -127,6 +127,12 @@ Markdown code fences are stripped before parsing, and invalid output falls back 
 like any other LLM failure. At startup the app logs whether `{LLM_BASE_URL}/models` is reachable and lists the
 configured models; it never stops startup.
 
+A 502, 503 or 504 (usually a proxy in front of a server that is down or restarting), a connection error or a
+timeout is tried again after `llm.transientRetryDelaysSeconds` (10s, then 30s). If every attempt fails, LLM calls
+fail straight away for `llm.unavailableCooldownSeconds` (5 minutes), so an update run doesn't wait on a server that
+is down. Once it's back, each stage on the review pages (dashboard and phone link) has a Retry or Redo button, and
+"Retry failed stages" runs everything that failed or fell back.
+
 After each player update, new posts go into an approval queue at `/posts/review` (requires the dashboard login).
 With the LLM enabled, an editor agent picks which posts to publish, the post type and up to 5 stats to feature, and a
 caption agent writes the caption in the style of the examples in `src/main/resources/llm/caption-examples.txt`.

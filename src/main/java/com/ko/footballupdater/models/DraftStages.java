@@ -41,9 +41,33 @@ public final class DraftStages {
      * @param stage stage name, like "Vision QA"
      * @param text  short state or outcome, like "Pending" or "2 warnings"
      * @param note  why, for skipped, fallback and failed stages, may be null
+     * @param retryStage       the stage a Retry button on this badge runs again, null for no button
+     * @param retryHighlighted true when the stage failed or fell back, so the button stands out
      */
-    public record StageBadge(String stage, String text, Tone tone, String note) {
+    public record StageBadge(String stage, String text, Tone tone, String note, RetryStage retryStage, boolean retryHighlighted) {
+
+        public StageBadge(String stage, String text, Tone tone, String note) {
+            this(stage, text, tone, note, null, false);
+        }
+
+        StageBadge withRetry(RetryStage retryStage, boolean retryHighlighted) {
+            return new StageBadge(stage, text, tone, note, retryStage, retryHighlighted);
+        }
+
         // Bean-style getters for the Thymeleaf templates
+        public RetryStage getRetryStage() {
+            return retryStage;
+        }
+
+        public boolean isRetryHighlighted() {
+            return retryHighlighted;
+        }
+
+        /** "Retry" for a stage that failed or fell back, "Redo" for one that worked. */
+        public String getRetryLabel() {
+            return retryHighlighted ? "Retry" : "Redo";
+        }
+
         public String getStage() {
             return stage;
         }
@@ -103,11 +127,88 @@ public final class DraftStages {
 
     public static List<StageBadge> badges(Post post) {
         List<StageBadge> badges = new ArrayList<>();
-        badges.add(editor(post));
-        badges.add(photo(post));
-        badges.add(caption(post));
-        badges.add(qa(post));
+        badges.add(withRetry(post, editor(post), RetryStage.EDITOR));
+        badges.add(withRetry(post, photo(post), RetryStage.PHOTO));
+        badges.add(withRetry(post, caption(post), RetryStage.CAPTION));
+        badges.add(withRetry(post, qa(post), RetryStage.QA));
         return badges;
+    }
+
+    private static StageBadge withRetry(Post post, StageBadge badge, RetryStage stage) {
+        return canRetry(post, stage) ? badge.withRetry(stage, needsRetry(post, stage)) : badge;
+    }
+
+    /**
+     * Whether the reviewer can run this stage again from what is stored on the post: a tracked player draft that is
+     * pending review and not being prepared, where the stage applies. The retry itself checks the settings too,
+     * like whether the LLM is on.
+     */
+    public static boolean canRetry(Post post, RetryStage stage) {
+        if (post.getPlayer() == null || post.getPlayerMatchPerformanceStats() == null || post.getEditorStatus() == null
+                || !DraftStatus.PENDING_REVIEW.equals(post.getDraftStatus()) || post.isPostedStatus() || isProcessing(post)) {
+            return false;
+        }
+        return switch (stage) {
+            case EDITOR -> true;
+            // Only standout picks have a photo stage to run again
+            case PHOTO -> isOneOf(post.getPhotoStatus(), StageStatus.DONE, StageStatus.FALLBACK, StageStatus.FAILED)
+                    && !post.getFeaturedStats().isEmpty();
+            case CAPTION -> post.getCaptionStatus() != null
+                    && !(post.getCaptionStatus() == StageStatus.SKIPPED && startsWith(post.getCaptionNote(), "LLM is off"));
+            case QA -> post.getQaStatus() != null
+                    && !(post.getQaStatus() == StageStatus.SKIPPED && (startsWith(post.getQaNote(), "LLM is off")
+                    || startsWith(post.getQaNote(), "vision is off") || startsWith(post.getQaNote(), "no images")));
+            case FAILED -> !failedStages(post).isEmpty();
+        };
+    }
+
+    /**
+     * Whether the stage failed or fell back, including a photo whose jersey and name cross-check failed.
+     */
+    public static boolean needsRetry(Post post, RetryStage stage) {
+        return switch (stage) {
+            case EDITOR -> isOneOf(post.getEditorStatus(), StageStatus.FAILED, StageStatus.FALLBACK);
+            case PHOTO -> isOneOf(post.getPhotoStatus(), StageStatus.FAILED, StageStatus.FALLBACK)
+                    || (post.getPhotoMatchNotes() != null && post.getPhotoMatchNotes().contains("cross-check failed"));
+            case CAPTION -> isOneOf(post.getCaptionStatus(), StageStatus.FAILED, StageStatus.FALLBACK);
+            case QA -> post.getQaStatus() == StageStatus.FAILED;
+            case FAILED -> false;
+        };
+    }
+
+    /**
+     * The stages "Retry failed stages" starts from, in order. An editor that failed comes alone, because running it
+     * again runs every stage after it. Otherwise each photo or caption stage that failed, then QA when it failed or
+     * when anything before it runs again, since QA checks the image and caption.
+     */
+    public static List<RetryStage> failedStages(Post post) {
+        List<RetryStage> stages = new ArrayList<>();
+        if (needsRetry(post, RetryStage.EDITOR)) {
+            stages.add(RetryStage.EDITOR);
+            return stages;
+        }
+        for (RetryStage stage : List.of(RetryStage.PHOTO, RetryStage.CAPTION)) {
+            if (needsRetry(post, stage) && canRetry(post, stage)) {
+                stages.add(stage);
+            }
+        }
+        if ((needsRetry(post, RetryStage.QA) || !stages.isEmpty()) && canRetry(post, RetryStage.QA)) {
+            stages.add(RetryStage.QA);
+        }
+        return stages;
+    }
+
+    private static boolean isOneOf(StageStatus status, StageStatus... statuses) {
+        for (StageStatus candidate : statuses) {
+            if (candidate == status) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean startsWith(String note, String prefix) {
+        return note != null && note.startsWith(prefix);
     }
 
     public static StageBadge draftState(Post post) {

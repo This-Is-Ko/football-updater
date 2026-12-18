@@ -397,6 +397,14 @@ public class Post {
         return DraftStages.draftState(this);
     }
 
+    /**
+     * True when "Retry failed stages" has something to run: a stage failed or fell back and the draft isn't being
+     * prepared.
+     */
+    public boolean isRetryFailedAvailable() {
+        return DraftStages.canRetry(this, RetryStage.FAILED);
+    }
+
     public List<String> getImagesUrls() {
         if (imagesUrls == null) {
             imagesUrls = new ArrayList<>();

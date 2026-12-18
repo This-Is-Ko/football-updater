@@ -474,4 +474,17 @@ public class PostDraftServiceTest {
 
         verify(editorAgent).decide(List.of(post1), List.of(free));
     }
+
+    @Test
+    public void withPhotoReason_replacesEarlierPhotoNoteAndKeepsSummarySuggestion() {
+        String reason = "Two goals (standout image skipped: no photo found and no player standout base image, add one with \"Use photo URL\")"
+                + Post.PHOTO_SEARCH_MARKER + "No photo passed the matcher. Summary group suggestion 'Matchday 5': posts 1, 2";
+
+        String updated = PostDraftService.withPhotoReason(reason, " (standout image uses the player standout base image)");
+
+        assertEquals("Two goals (standout image uses the player standout base image) Summary group suggestion 'Matchday 5': posts 1, 2", updated);
+        assertEquals("Summary group suggestion 'Matchday 5': posts 1, 2", PostDraftService.summaryNoteOf(updated));
+        assertEquals("Solid (suggested for a summary post)", PostDraftService.withPhotoReason("Solid", " (suggested for a summary post)"));
+        assertEquals("Solid", PostDraftService.withPhotoReason("Solid (suggested for a summary post)", ""));
+    }
 }

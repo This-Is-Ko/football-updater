@@ -156,73 +156,24 @@ public class PostDraftService {
                     finished.add(post.getId());
                     continue;
                 }
-                setEditorStage(post, decision);
-                post.setFeaturedStats(new ArrayList<>(decision.featuredStats()));
-                StringBuilder reason = new StringBuilder(decision.reason() != null ? decision.reason() : "");
-
-                if (!decision.include()) {
-                    post.setDraftStatus(DraftStatus.REJECTED);
-                    post.setLlmReason(("Skipped by editor: " + reason).trim());
-                    skipRemainingStages(post, "left out by the editor");
+                if (!applyEditorDecision(post, decision, summaryNotes.get(post.getId()))) {
                     save(post);
                     finished.add(post.getId());
                     continue;
                 }
-
-                if (EditorPostType.STANDOUT.equals(decision.postType()) && !decision.featuredStats().isEmpty()) {
-                    post.setPhotoStage(StageStatus.RUNNING, null);
-                    save(post);
-                    List<String> photoNotes = new ArrayList<>();
-                    StandoutImageResult imageResult = generateStandoutImage(post, decision.featuredStats(), photoNotes);
-                    setPhotoStage(post, imageResult, photoNotes);
-                    if (imageResult == StandoutImageResult.DISABLED || imageResult == StandoutImageResult.NO_STATS
-                            || imageResult == StandoutImageResult.NOT_GENERATED) {
-                        reason.append(" (standout image not generated)");
-                    } else if (imageResult == StandoutImageResult.SKIPPED_NO_PHOTO) {
-                        reason.append(" (standout image skipped: no photo found and no player standout base image,"
-                                + " add one with \"Use photo URL\")");
-                    } else if (imageResult == StandoutImageResult.GENERATED_WITH_PHOTO) {
-                        reason.append(" (standout image uses a photo from ").append(post.getPhotoSourceName()).append(")");
-                    } else if (imageResult == StandoutImageResult.GENERATED) {
-                        reason.append(" (standout image uses the player standout base image)");
-                    }
-                    if (imageResult != StandoutImageResult.GENERATED_WITH_PHOTO && !photoNotes.isEmpty()) {
-                        reason.append(Post.PHOTO_SEARCH_MARKER).append(String.join("; ", photoNotes)).append(".");
-                    }
-                } else if (EditorPostType.SUMMARY_MEMBER.equals(decision.postType())) {
-                    reason.append(" (suggested for a summary post)");
-                    post.setPhotoStage(StageStatus.SKIPPED, "suggested for a summary post, no standout image");
-                } else {
-                    post.setPhotoStage(StageStatus.SKIPPED, EditorPostType.STANDOUT.equals(decision.postType())
-                            ? "no featured stats for a standout image" : "not a standout pick");
-                }
-                if (summaryNotes.containsKey(post.getId())) {
-                    reason.append(" ").append(summaryNotes.get(post.getId()));
-                }
-                post.setLlmReason(truncate(reason.toString().trim(), 2000));
+                runPhotoStage(post, decision);
 
                 if (!llmEnabled) {
                     post.setCaptionStage(StageStatus.SKIPPED, "LLM is off");
                 } else if (captionsGenerated >= llmProperties.getMaxPostsPerRun()) {
                     post.setCaptionStage(StageStatus.SKIPPED, "over the LLM per-run limit (" + llmProperties.getMaxPostsPerRun() + ")");
                 } else {
-                    post.setCaptionStage(StageStatus.RUNNING, null);
-                    save(post);
-                    String hashtagSuffix = postHelper.generateCaptionHashtagSuffix(post, instagramPostProperies.getDefaultHashtags());
-                    CaptionAgent.CaptionResult captionResult = captionAgent.generateCaption(post, decision.featuredStats(), hashtagSuffix, knownNames);
-                    post.setCaption(captionResult.caption());
-                    post.setCaptionSource(captionResult.source());
-                    post.setCaptionStage(captionResult.stage(), captionResult.note());
+                    runCaptionStage(post, decision.featuredStats(), knownNames);
                     captionsGenerated++;
                 }
                 // Flags problems for the reviewer only, skipped when the LLM is disabled
                 if (llmEnabled) {
-                    post.setQaStage(StageStatus.RUNNING, null);
-                    save(post);
-                    visionQaService.review(post);
-                    if (post.getQaStatus() == null || post.getQaStatus().isUnfinished()) {
-                        post.setQaStage(StageStatus.FAILED, "QA gave no result");
-                    }
+                    runQaStage(post);
                 } else {
                     post.setQaStage(StageStatus.SKIPPED, "LLM is off");
                 }
@@ -236,6 +187,137 @@ public class PostDraftService {
             }
         }
         return editorResult;
+    }
+
+    /**
+     * Puts the editor's decision on the post: the editor stage, featured stats and reason. When the editor left the
+     * post out, the draft is rejected and the later stages are marked skipped.
+     *
+     * @param summaryNote the summary group suggestion for this post, may be null
+     * @return false when the editor left the post out
+     */
+    public boolean applyEditorDecision(Post post, ValidatedEditorDecision decision, String summaryNote) {
+        setEditorStage(post, decision);
+        post.setFeaturedStats(new ArrayList<>(decision.featuredStats()));
+        String reason = decision.reason() != null ? decision.reason() : "";
+        if (!decision.include()) {
+            post.setDraftStatus(DraftStatus.REJECTED);
+            post.setLlmReason(truncate(("Skipped by editor: " + reason).trim(), 2000));
+            skipRemainingStages(post, "left out by the editor");
+            return false;
+        }
+        if (summaryNote != null && !summaryNote.isBlank()) {
+            reason = reason + " " + summaryNote;
+        }
+        post.setLlmReason(truncate(reason.trim(), 2000));
+        return true;
+    }
+
+    /**
+     * Makes the standout image for a STANDOUT pick with featured stats, or marks the photo stage skipped. Writes
+     * what happened into the reason, in place of any earlier photo note.
+     *
+     * @return what happened to the standout image, null when the post doesn't get one
+     */
+    public StandoutImageResult runPhotoStage(Post post, ValidatedEditorDecision decision) {
+        StringBuilder photoReason = new StringBuilder();
+        StandoutImageResult imageResult = null;
+        if (EditorPostType.STANDOUT.equals(decision.postType()) && !decision.featuredStats().isEmpty()) {
+            post.setPhotoStage(StageStatus.RUNNING, null);
+            save(post);
+            List<String> photoNotes = new ArrayList<>();
+            imageResult = generateStandoutImage(post, decision.featuredStats(), photoNotes);
+            setPhotoStage(post, imageResult, photoNotes);
+            if (imageResult == StandoutImageResult.DISABLED || imageResult == StandoutImageResult.NO_STATS
+                    || imageResult == StandoutImageResult.NOT_GENERATED) {
+                photoReason.append(" (standout image not generated)");
+            } else if (imageResult == StandoutImageResult.SKIPPED_NO_PHOTO) {
+                photoReason.append(" (standout image skipped: no photo found and no player standout base image,"
+                        + " add one with \"Use photo URL\")");
+            } else if (imageResult == StandoutImageResult.GENERATED_WITH_PHOTO) {
+                photoReason.append(" (standout image uses a photo from ").append(post.getPhotoSourceName()).append(")");
+            } else if (imageResult == StandoutImageResult.GENERATED) {
+                photoReason.append(" (standout image uses the player standout base image)");
+            }
+            if (imageResult != StandoutImageResult.GENERATED_WITH_PHOTO && !photoNotes.isEmpty()) {
+                photoReason.append(Post.PHOTO_SEARCH_MARKER).append(String.join("; ", photoNotes)).append(".");
+            }
+        } else if (EditorPostType.SUMMARY_MEMBER.equals(decision.postType())) {
+            photoReason.append(" (suggested for a summary post)");
+            post.setPhotoStage(StageStatus.SKIPPED, "suggested for a summary post, no standout image");
+        } else {
+            post.setPhotoStage(StageStatus.SKIPPED, EditorPostType.STANDOUT.equals(decision.postType())
+                    ? "no featured stats for a standout image" : "not a standout pick");
+        }
+        post.setLlmReason(truncate(withPhotoReason(post.getLlmReason(), photoReason.toString()), 2000));
+        return imageResult;
+    }
+
+    private static final String SUMMARY_NOTE_START = " Summary group suggestion";
+    private static final java.util.regex.Pattern PHOTO_REASON =
+            java.util.regex.Pattern.compile("\\s*\\((?:standout image [^)]*|suggested for a summary post)\\)");
+
+    /**
+     * The reason with its photo note replaced: removes an earlier "(standout image ...)" or "(suggested for a
+     * summary post)" note and photo search notes, and puts the new note before any summary group suggestion.
+     */
+    public static String withPhotoReason(String reason, String photoReason) {
+        String text = reason != null ? reason : "";
+        String summary = "";
+        int summaryIndex = text.indexOf(SUMMARY_NOTE_START);
+        if (summaryIndex >= 0) {
+            summary = text.substring(summaryIndex);
+            text = text.substring(0, summaryIndex);
+        }
+        int notesIndex = text.indexOf(Post.PHOTO_SEARCH_MARKER);
+        if (notesIndex >= 0) {
+            text = text.substring(0, notesIndex);
+        }
+        text = PHOTO_REASON.matcher(text).replaceAll("");
+        return (text + photoReason + summary).trim();
+    }
+
+    /**
+     * The summary group suggestion at the end of a reason, or null when there is none.
+     */
+    public static String summaryNoteOf(String reason) {
+        if (reason == null) {
+            return null;
+        }
+        int index = reason.indexOf(SUMMARY_NOTE_START);
+        return index < 0 ? null : reason.substring(index).trim();
+    }
+
+    /**
+     * Writes the caption with the caption agent, falling back to the template caption.
+     */
+    public void runCaptionStage(Post post, List<String> featuredStats, Set<String> knownNames) {
+        post.setCaptionStage(StageStatus.RUNNING, null);
+        save(post);
+        String hashtagSuffix = postHelper.generateCaptionHashtagSuffix(post, instagramPostProperies.getDefaultHashtags());
+        CaptionAgent.CaptionResult captionResult = captionAgent.generateCaption(post, featuredStats, hashtagSuffix, knownNames);
+        post.setCaption(captionResult.caption());
+        post.setCaptionSource(captionResult.source());
+        post.setCaptionStage(captionResult.stage(), captionResult.note());
+    }
+
+    /**
+     * Runs vision QA on the post's images and caption. The verdict is for the reviewer only.
+     */
+    public void runQaStage(Post post) {
+        post.setQaStage(StageStatus.RUNNING, null);
+        save(post);
+        visionQaService.review(post);
+        if (post.getQaStatus() == null || post.getQaStatus().isUnfinished()) {
+            post.setQaStage(StageStatus.FAILED, "QA gave no result");
+        }
+    }
+
+    /**
+     * Recent unposted posts sent to the editor as context with the given new posts.
+     */
+    public List<Post> contextPostsFor(List<Post> newPosts) {
+        return loadContextPosts(newPosts);
     }
 
     private static void setEditorStage(Post post, ValidatedEditorDecision decision) {
@@ -304,7 +386,7 @@ public class PostDraftService {
     /**
      * Saves a stage change so the review page shows it. A failed save only loses the progress update.
      */
-    private void save(Post post) {
+    void save(Post post) {
         try {
             postRepository.save(post);
         } catch (Exception ex) {
@@ -348,7 +430,7 @@ public class PostDraftService {
         return notes;
     }
 
-    enum StandoutImageResult {
+    public enum StandoutImageResult {
         DISABLED,
         NO_STATS,
         GENERATED,
@@ -364,7 +446,7 @@ public class PostDraftService {
      *
      * @param photoNotes filled with notes on the photo search, for the reviewer
      */
-    StandoutImageResult generateStandoutImage(Post post, List<String> featuredStats, List<String> photoNotes) {
+    public StandoutImageResult generateStandoutImage(Post post, List<String> featuredStats, List<String> photoNotes) {
         if (!imageGeneratorProperties.isEnabled()) {
             return StandoutImageResult.DISABLED;
         }

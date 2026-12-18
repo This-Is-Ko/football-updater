@@ -5,6 +5,9 @@ import com.ko.footballupdater.interceptors.SecurityConfig;
 import com.ko.footballupdater.models.DraftStatus;
 import com.ko.footballupdater.models.Post;
 import com.ko.footballupdater.services.DraftReviewService;
+import com.ko.footballupdater.services.DraftStageRetryService;
+import com.ko.footballupdater.models.RetryStage;
+import com.ko.footballupdater.models.StageStatus;
 import com.ko.footballupdater.services.ReviewLinkService;
 import com.ko.footballupdater.unit.llm.LlmTestData;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,6 +55,9 @@ public class PhoneReviewViewControllerTest {
     @MockBean
     private DraftReviewService draftReviewService;
 
+    @MockBean
+    private DraftStageRetryService draftStageRetryService;
+
     private Post post;
 
     @BeforeEach
@@ -60,6 +66,7 @@ public class PhoneReviewViewControllerTest {
         post.setDraftStatus(DraftStatus.PENDING_REVIEW);
         post.setImagesUrls(List.of("https://s3/standout.jpg"));
         when(reviewLinkService.resolve(TOKEN)).thenReturn(Optional.of(post));
+        when(reviewLinkService.resolveForView(TOKEN)).thenReturn(Optional.of(post));
         when(reviewLinkService.consume(TOKEN)).thenReturn(Optional.of(post));
     }
 
@@ -119,5 +126,90 @@ public class PhoneReviewViewControllerTest {
         mockMvc.perform(post("/review/" + TOKEN + "/reject").with(csrf()))
                 .andExpect(content().string(containsString("Rejected")));
         verify(draftReviewService).reject(7);
+    }
+
+    private void failedStages() {
+        post.setEditorStage(StageStatus.FALLBACK, "LLM call failed: LLM request failed with status 502: , rule-based pick");
+        post.setPhotoStage(StageStatus.SKIPPED, "not a standout pick");
+        post.setCaptionStage(StageStatus.FALLBACK, "LLM call failed: LLM request failed with status 502:");
+        post.setQaStage(StageStatus.FAILED, "QA call failed: LLM request failed with status 502");
+    }
+
+    @Test
+    public void openLink_failedStages_showsRetryButtonsPostingToTokenUrl() throws Exception {
+        failedStages();
+        mockMvc.perform(get("/review/" + TOKEN).accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Retry failed stages")))
+                .andExpect(content().string(containsString("action=\"/review/" + TOKEN + "/retry\"")))
+                .andExpect(content().string(containsString("value=\"CAPTION\"")))
+                .andExpect(content().string(containsString("Redo the editor for this post?")))
+                // Photo was skipped on purpose, so it has no button
+                .andExpect(content().string(not(containsString("value=\"PHOTO\""))))
+                .andExpect(content().string(containsString("name=\"_csrf\"")));
+    }
+
+    @Test
+    public void openLink_whileProcessing_noRetryButtons() throws Exception {
+        failedStages();
+        post.setQaStage(StageStatus.RUNNING, null);
+        mockMvc.perform(get("/review/" + TOKEN).accept(MediaType.TEXT_HTML))
+                .andExpect(content().string(not(containsString("/retry"))))
+                .andExpect(content().string(not(containsString("Retry failed stages"))));
+    }
+
+    @Test
+    public void retry_withCsrf_startsRetryAndKeepsTheLink() throws Exception {
+        when(draftStageRetryService.startRetry(7, RetryStage.FAILED)).thenReturn(List.of(RetryStage.EDITOR, RetryStage.PHOTO, RetryStage.CAPTION, RetryStage.QA));
+        mockMvc.perform(post("/review/" + TOKEN + "/retry").with(csrf()).param("stage", "FAILED"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl("/review/" + TOKEN))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash()
+                        .attribute("message", "Retrying Editor, Photo, Caption and Vision QA…"));
+        verify(draftStageRetryService).startRetry(7, RetryStage.FAILED);
+        verify(reviewLinkService, never()).consume(anyString());
+
+        // The link still approves afterwards
+        mockMvc.perform(post("/review/" + TOKEN + "/approve").with(csrf()))
+                .andExpect(content().string(containsString("Approved and posted")));
+    }
+
+    @Test
+    public void retry_withoutCsrf_forbidden() throws Exception {
+        mockMvc.perform(post("/review/" + TOKEN + "/retry").param("stage", "QA")).andExpect(status().isForbidden());
+        verify(draftStageRetryService, never()).startRetry(any(), any());
+    }
+
+    @Test
+    public void retry_invalidToken_startsNothing() throws Exception {
+        mockMvc.perform(post("/review/bad/retry").with(csrf()).param("stage", "QA"))
+                .andExpect(content().string(containsString("expired or was already used")));
+        verify(draftStageRetryService, never()).startRetry(any(), any());
+    }
+
+    @Test
+    public void retry_refused_showsReasonOnThePage() throws Exception {
+        when(draftStageRetryService.startRetry(7, RetryStage.QA)).thenThrow(new IllegalStateException("This draft is already being retried"));
+        mockMvc.perform(post("/review/" + TOKEN + "/retry").with(csrf()).param("stage", "QA"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash()
+                        .attribute("message", "Retry failed - This draft is already being retried"));
+    }
+
+    @Test
+    public void openLink_editorLeftPostOut_saysSoInsteadOfExpired() throws Exception {
+        post.setDraftStatus(DraftStatus.REJECTED);
+        post.setLlmReason("Skipped by editor: only 12 minutes");
+        mockMvc.perform(get("/review/" + TOKEN).accept(MediaType.TEXT_HTML))
+                .andExpect(content().string(containsString("The editor left this post out")))
+                .andExpect(content().string(not(containsString("expired"))))
+                .andExpect(content().string(not(containsString("Approve and post"))));
+    }
+
+    @Test
+    public void openLink_postedElsewhere_saysAlreadyPosted() throws Exception {
+        post.setPostedStatus(true);
+        mockMvc.perform(get("/review/" + TOKEN).accept(MediaType.TEXT_HTML))
+                .andExpect(content().string(containsString("Already posted")))
+                .andExpect(content().string(not(containsString("Approve and post"))));
     }
 }

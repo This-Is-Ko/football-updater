@@ -22,7 +22,8 @@
                 <p class="text-muted small mb-2"
                    th:if="${post.playerMatchPerformanceStats != null AND post.playerMatchPerformanceStats.match != null}"
                    th:text="${post.playerMatchPerformanceStats.match.homeTeamName + ' vs ' + post.playerMatchPerformanceStats.match.awayTeamName}"></p>
-                <div th:replace="~{fragments/draftStages.html :: strip(${post})}"></div>
+                <div th:replace="~{fragments/draftStages.html :: strip(${post}, @{/review/{t}/retry(t=${token})})}"></div>
+                <form th:replace="~{fragments/draftStages.html :: retryFailed(${post}, @{/review/{t}/retry(t=${token})}, 'btn-lg w-100 mb-3')}"></form>
                 <div th:if="${post.qaPassed != null AND !post.qaPassed AND not #lists.isEmpty(post.qaIssueList)}" class="alert alert-warning small py-2">
                     <strong>Vision QA warnings:</strong>
                     <ul class="mb-0">

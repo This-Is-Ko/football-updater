@@ -14,6 +14,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.client.reactive.ReactorClientHttpConnector;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 import reactor.netty.http.client.HttpClient;
 
@@ -60,6 +61,10 @@ public class OpenAiCompatibleLlmClient implements LlmClient {
 
     // Response format that last worked, per model
     private final Map<String, ResponseFormatMode> modeByModel = new ConcurrentHashMap<>();
+
+    // Epoch millis until which calls fail straight away because the server looked down, 0 when not paused
+    private volatile long unavailableUntil;
+    private volatile String unavailableError;
 
     public OpenAiCompatibleLlmClient() {
     }
@@ -121,39 +126,143 @@ public class OpenAiCompatibleLlmClient implements LlmClient {
             throw new LlmException("Unable to build JSON schema for " + responseType.getSimpleName(), ex);
         }
 
+        String unavailable = unavailableReason();
+        if (unavailable != null) {
+            throw new LlmException("LLM server unavailable (" + unavailable + "), not called");
+        }
+        WebClient client;
+        try {
+            client = webClient();
+        } catch (IllegalStateException ex) {
+            // LLM_BASE_URL missing
+            throw new LlmException("LLM request failed: " + ex.getMessage(), ex);
+        }
+
         ResponseFormatMode mode = modeByModel.getOrDefault(model, ResponseFormatMode.JSON_SCHEMA);
+        List<Integer> retryDelays = llmProperties.getTransientRetryDelaysSeconds() != null
+                ? llmProperties.getTransientRetryDelaysSeconds() : List.of();
+        int briefFailures = 0;
         while (true) {
             ObjectNode request = buildRequest(model, systemPrompt, userPrompt, images, responseType, schema, mode);
             String responseBody;
             long start = System.nanoTime();
             try {
-                responseBody = webClient().post()
+                responseBody = client.post()
                         .uri("/chat/completions")
                         .contentType(MediaType.APPLICATION_JSON)
                         .bodyValue(request.toString())
                         .retrieve()
                         .bodyToMono(String.class)
                         .block(Duration.ofSeconds(llmProperties.getTimeoutSeconds() + 5));
-            } catch (WebClientResponseException ex) {
+            } catch (RuntimeException ex) {
                 ResponseFormatMode next = nextMode(mode);
-                if (ex.getStatusCode().is4xxClientError() && next != null) {
-                    log.atInfo().setMessage("LLM server rejected response_format " + mode + " (" + ex.getStatusCode().value()
+                if (ex instanceof WebClientResponseException response && response.getStatusCode().is4xxClientError() && next != null) {
+                    log.atInfo().setMessage("LLM server rejected response_format " + mode + " (" + response.getStatusCode().value()
                             + "), retrying with " + next).addKeyValue("model", model).log();
                     mode = next;
                     continue;
                 }
-                throw new LlmException("LLM request failed with status " + ex.getStatusCode().value() + ": "
-                        + truncate(ex.getResponseBodyAsString()), ex);
-            } catch (IllegalStateException ex) {
-                // block() timing out, or LLM_BASE_URL missing
-                throw new LlmException("LLM request failed: " + ex.getMessage(), ex);
-            } catch (RuntimeException ex) {
-                throw new LlmException("LLM request failed: " + ex.getMessage(), ex);
+                String error = describe(ex);
+                String brief = briefError(ex);
+                if (brief == null) {
+                    throw new LlmException(error, ex);
+                }
+                if (briefFailures < retryDelays.size()) {
+                    int delaySeconds = Math.max(0, retryDelays.get(briefFailures));
+                    briefFailures++;
+                    log.atWarn().setMessage("LLM request failed (" + brief + "), trying again in " + delaySeconds + "s")
+                            .addKeyValue("model", model).addKeyValue("attempt", briefFailures).log();
+                    sleep(delaySeconds);
+                    continue;
+                }
+                markUnavailable(brief);
+                throw new LlmException(error + (briefFailures > 0 ? " (tried " + (briefFailures + 1) + " times)" : ""), ex);
             }
 
+            unavailableUntil = 0;
             modeByModel.put(model, mode);
             logUsage(model, mode, responseType, images.size(), responseBody, (System.nanoTime() - start) / 1_000_000);
             return parseResponse(responseBody, responseType, schema);
+        }
+    }
+
+    @Override
+    public void clearUnavailable() {
+        unavailableUntil = 0;
+    }
+
+    /**
+     * Why calls are being skipped, or null when the server isn't marked unavailable.
+     */
+    private String unavailableReason() {
+        long until = unavailableUntil;
+        if (until == 0 || System.currentTimeMillis() >= until) {
+            return null;
+        }
+        return "last error: " + unavailableError + ", calls paused for " + Math.max(1, (until - System.currentTimeMillis()) / 1000) + "s";
+    }
+
+    private void markUnavailable(String brief) {
+        long cooldown = llmProperties.getUnavailableCooldownSeconds();
+        if (cooldown <= 0) {
+            return;
+        }
+        unavailableError = brief;
+        unavailableUntil = System.currentTimeMillis() + cooldown * 1000;
+        log.atWarn().setMessage("LLM server looks unavailable, LLM calls fail straight away for " + cooldown + "s")
+                .addKeyValue("error", brief).log();
+    }
+
+    private static String describe(RuntimeException ex) {
+        if (ex instanceof WebClientResponseException response) {
+            return "LLM request failed with status " + response.getStatusCode().value() + ": " + truncate(response.getResponseBodyAsString());
+        }
+        if (ex instanceof WebClientRequestException && isTimeout(ex)) {
+            return "LLM request failed: no response within the timeout";
+        }
+        return "LLM request failed: " + (ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName());
+    }
+
+    private static boolean isTimeout(Throwable ex) {
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.util.concurrent.TimeoutException
+                    || cause.getClass().getSimpleName().contains("Timeout")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A short name for errors worth trying again because the server may be back shortly: a 502, 503 or 504 (often
+     * from a proxy in front of a server that is down or restarting), a connection error or a timeout. Null for
+     * anything else, which fails straight away.
+     */
+    static String briefError(RuntimeException ex) {
+        if (ex instanceof WebClientResponseException response) {
+            int status = response.getStatusCode().value();
+            return status == 502 || status == 503 || status == 504 ? String.valueOf(status) : null;
+        }
+        if (ex instanceof WebClientRequestException) {
+            // Connection refused or reset, DNS failure, or the response timeout
+            return isTimeout(ex) ? "timeout" : "connection error";
+        }
+        if (ex instanceof IllegalStateException && ex.getMessage() != null && ex.getMessage().startsWith("Timeout")) {
+            // block() timing out
+            return "timeout";
+        }
+        return null;
+    }
+
+    private static void sleep(int seconds) throws LlmException {
+        if (seconds <= 0) {
+            return;
+        }
+        try {
+            Thread.sleep(seconds * 1000L);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new LlmException("LLM request interrupted while waiting to try again", ex);
         }
     }
 
