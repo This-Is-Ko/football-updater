@@ -278,6 +278,14 @@ public class Post {
     }
 
     /**
+     * True when the first image is a generated standout image, so posting one image posts the standout alone.
+     */
+    public boolean isStandoutImageFirst() {
+        return imagesUrls != null && !imagesUrls.isEmpty() && imagesUrls.get(0) != null
+                && imagesUrls.get(0).contains("_standout_stat_image_");
+    }
+
+    /**
      * True while the photo owner still has to be asked, which blocks approval.
      */
     public boolean isPhotoPermissionPending() {

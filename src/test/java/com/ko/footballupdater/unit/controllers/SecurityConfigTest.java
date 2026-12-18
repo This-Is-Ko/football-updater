@@ -183,7 +183,7 @@ public class SecurityConfigTest {
         verify(postService, never()).uploadPost(any());
         verify(postService, never()).generateStandoutPost(any());
         verify(postService, never()).generateSummaryPost(any());
-        verify(draftReviewService, never()).approve(anyInt(), anyString());
+        verify(draftReviewService, never()).approve(anyInt(), anyString(), any());
     }
 
     // --- Logged in
@@ -272,7 +272,7 @@ public class SecurityConfigTest {
     @WithMockUser
     public void reviewApprove_loggedInWithoutCsrf_forbidden() throws Exception {
         mockMvc.perform(browser(post("/posts/review/5/approve")).param("caption", "c")).andExpect(status().isForbidden());
-        verify(draftReviewService, never()).approve(anyInt(), anyString());
+        verify(draftReviewService, never()).approve(anyInt(), anyString(), any());
     }
 
     @Test
