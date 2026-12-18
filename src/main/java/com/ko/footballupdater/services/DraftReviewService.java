@@ -71,9 +71,11 @@ public class DraftReviewService {
     /**
      * Publish the draft to Instagram through the existing upload path, with its images in their current order.
      *
-     * @param caption edited caption from the review page, the stored caption is used when blank
+     * @param caption    edited caption from the review page, the stored caption is used when blank
+     * @param imageCount how many images to post from the front, null posts them all. 1 on a standout post posts
+     *                   the standout image only
      */
-    public void approve(Integer postId, String caption) throws Exception {
+    public void approve(Integer postId, String caption, Integer imageCount) throws Exception {
         if (!approvalsInProgress.add(postId)) {
             throw new IllegalStateException("Post is already being approved");
         }
@@ -93,13 +95,18 @@ public class DraftReviewService {
             if (imageUrls.isEmpty()) {
                 throw new IllegalStateException("Post has no images to upload");
             }
+            if (imageCount != null && (imageCount < 1 || imageCount > imageUrls.size())) {
+                throw new IllegalArgumentException("Pick between 1 and " + imageUrls.size() + " images to post");
+            }
+            int postedCount = imageCount != null ? imageCount : imageUrls.size();
             requireNoMemberPosted(post);
 
             UploadPostDto uploadPostDto = new UploadPostDto();
             uploadPostDto.setPostId(postId);
             List<ImageUrlEntry> entries = new ArrayList<>();
             for (int i = 0; i < imageUrls.size(); i++) {
-                entries.add(new ImageUrlEntry(i + 1, imageUrls.get(i)));
+                // Index 0 leaves the image out of the upload
+                entries.add(new ImageUrlEntry(i < postedCount ? i + 1 : 0, imageUrls.get(i)));
             }
             uploadPostDto.setImageUrls(entries);
             uploadPostDto.setCaption(withPhotoCredit(caption != null && !caption.isBlank() ? caption : post.getCaption(), post));
@@ -107,7 +114,8 @@ public class DraftReviewService {
 
             // Marks the post as posted and approved on success
             postService.uploadPost(uploadPostDto);
-            log.atInfo().setMessage("Draft approved and posted to Instagram").addKeyValue("postId", postId).log();
+            log.atInfo().setMessage("Draft approved and posted to Instagram").addKeyValue("postId", postId)
+                    .addKeyValue("imagesPosted", postedCount).addKeyValue("imagesTotal", imageUrls.size()).log();
         } finally {
             approvalsInProgress.remove(postId);
         }

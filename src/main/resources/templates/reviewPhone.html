@@ -48,6 +48,14 @@
                 <form method="post" th:action="@{/review/{t}/approve(t=${token})}">
                     <label for="caption" class="form-label">Caption</label>
                     <textarea id="caption" name="caption" rows="8" th:text="${post.caption}" class="form-control mb-3"></textarea>
+                    <div th:if="${#lists.size(post.imagesUrls) > 1}">
+                        <label for="imageCount" class="form-label">Images to post</label>
+                        <select id="imageCount" name="imageCount" class="form-select form-select-lg mb-3">
+                            <option th:each="n : ${#numbers.sequence(post.imagesUrls.size(), 1, -1)}" th:value="${n}"
+                                    th:selected="${n == post.imagesUrls.size()}"
+                                    th:text="${n == post.imagesUrls.size() ? 'All ' + n + ' images' : (n == 1 and post.standoutImageFirst ? '1 - standout image only' : 'First ' + n)}"></option>
+                        </select>
+                    </div>
                     <button class="btn btn-success btn-lg w-100 mb-2" type="submit"
                             th:disabled="${#lists.isEmpty(post.imagesUrls) OR post.photoPermissionPending OR post.processing}"
                             th:text="${post.processing ? 'Waiting for ' + post.waitingFor + '…' : 'Approve and post'}"
